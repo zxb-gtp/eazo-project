@@ -1,0 +1,158 @@
+{
+  "common": {
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "loading": "Loading…",
+    "on": "On",
+    "off": "Off",
+    "close": "Close",
+    "save": "Save",
+    "cancel": "Cancel",
+    "edit": "Edit",
+    "delete": "Delete",
+    "userId": "User ID",
+    "retry": "Retry",
+    "back": "Back"
+  },
+  "language": {
+    "label": "Language",
+    "triggerLabel": "Language: {{language}}",
+    "followSystem": "Follow system",
+    "followSystemWithLanguage": "Follow system ({{language}})",
+    "enUS": "English",
+    "zhCN": "中文"
+  },
+  "errors": {
+    "notFound": {
+      "code": "404",
+      "title": "Page not found",
+      "description": "The page you requested doesn't exist or has moved.",
+      "backHome": "Back to plaza"
+    },
+    "generic": {
+      "title": "Something went wrong",
+      "description": "An unexpected error occurred. You can retry or head back to the plaza.",
+      "tryAgain": "Retry",
+      "backHome": "Back to plaza"
+    }
+  },
+  "nav": {
+    "community": "Plaza",
+    "create": "Create",
+    "me": "Me"
+  },
+  "feed": {
+    "hot": "Hot",
+    "aiChartReady": "AI chart ready",
+    "trending": "Trending",
+    "imported": "Imported",
+    "generated": "AI made",
+    "likes": "Like",
+    "play": "Play",
+    "remix": "Remix",
+    "likedToast": "Added to likes",
+    "unlikedToast": "Removed from likes",
+    "emptyTitle": "The plaza is quiet",
+    "emptyDesc": "Light up the first song in the Neon Studio",
+    "loadFailed": "Failed to load the plaza",
+    "bpm": "{{bpm}} BPM",
+    "difficulty": "Lv. {{n}}",
+    "autoChart": "Auto-charted"
+  },
+  "create": {
+    "title": "Neon\nStudio",
+    "subtitle": "Describe a vibe or import a track — AI turns it into a song with a playable chart.",
+    "promptPlaceholder": "Describe the vibe, e.g. cyber rain night, vocal chops, 128 BPM…",
+    "promptDefault": "Cyber rain night, vocal chops, 128 BPM, built for a 4K falling-note game",
+    "generate": "Light it up",
+    "import": "Import music",
+    "importedName": "Imported: {{name}}",
+    "importHint": "MP3 / WAV / M4A supported",
+    "generating": "Generating: neon tubes lighting up",
+    "standby": "Standby: tubes off",
+    "done": "Done: song and chart ready",
+    "chartTitle": "Chart preview",
+    "preview": "Try the chart",
+    "publish": "Publish to plaza",
+    "publishing": "Publishing…",
+    "publishedToast": "Published to the plaza",
+    "needTitle": "Name your track before publishing",
+    "titlePlaceholder": "Name your track",
+    "templateLabel": "Presentation template · fixed once players enter",
+    "tplStepMode": "1. Presentation mode",
+    "tplStepLanes": "2. Lane count",
+    "tplStepStyle": "3. Note style",
+    "tplLaneCount": "{{n}} lanes",
+    "tplLaneName": "{{n}}-lane · {{style}}",
+    "tplMode": {
+      "lane": "Lane",
+      "trackless": "Trackless",
+      "ring": "Ring"
+    },
+    "tplModeDesc": {
+      "lane": "Falling lanes · key taps",
+      "trackless": "Free-flow stardust · tap targets",
+      "ring": "Circular touch · arc judging"
+    },
+    "tplStyle": {
+      "dot": "Dots",
+      "hold": "Holds",
+      "mixed": "Mixed"
+    },
+    "tplStyleDesc": {
+      "dot": "Tap judging",
+      "hold": "Hold & drag",
+      "mixed": "Dots & holds"
+    },
+    "bpmAuto": "Auto BPM",
+    "detected": "Detected {{bpm}} BPM",
+    "signInHint": "Sign in to publish tracks",
+    "generatedTag": "AI made",
+    "importedTag": "Imported"
+  },
+  "play": {
+    "score": "SCORE",
+    "combo": "COMBO",
+    "restart": "Restart",
+    "finish": "Finish",
+    "exit": "Exit",
+    "loading": "Lighting up the chart…",
+    "tapToStart": "Start the show",
+    "loadingSynth": "Synthesizing the neon track…",
+    "loadingImport": "Decoding imported audio…",
+    "lanes": "Lane {{n}}",
+    "laneN": "Lane {{n}}",
+    "hintKeys": "Keys {{keys}} · or tap the screen",
+    "hold": "HOLD"
+  },
+  "result": {
+    "gradeS": "Neon Combo Complete",
+    "gradeA": "Electric Glow",
+    "gradeB": "In the Groove",
+    "gradeC": "First Neon Glimpse",
+    "gradeD": "Weak Signal",
+    "desc": "Your rhythm highlight is ready to share.",
+    "score": "Score",
+    "maxCombo": "Max combo",
+    "accuracy": "Accuracy",
+    "again": "Play again",
+    "share": "Share to plaza",
+    "sharedToast": "Result card shared to plaza",
+    "perfect": "PERFECT",
+    "great": "GREAT",
+    "good": "GOOD",
+    "miss": "MISS"
+  },
+  "me": {
+    "title": "My\nNight Radio",
+    "subtitle": "Tracks you generated, imported, and played live here.",
+    "emptyTitle": "No tracks yet",
+    "emptyDesc": "Generate or import your first song in the studio",
+    "goCreate": "Go create",
+    "published": "Published",
+    "likes": "{{n}} likes",
+    "plays": "{{n}} plays",
+    "generatedTag": "AI made",
+    "importedTag": "Imported"
+  }
+}

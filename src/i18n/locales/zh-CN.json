@@ -1,0 +1,158 @@
+{
+  "common": {
+    "signIn": "登录",
+    "signOut": "退出登录",
+    "loading": "加载中…",
+    "on": "开",
+    "off": "关",
+    "close": "关闭",
+    "save": "保存",
+    "cancel": "取消",
+    "edit": "编辑",
+    "delete": "删除",
+    "userId": "用户 ID",
+    "retry": "重试",
+    "back": "返回"
+  },
+  "language": {
+    "label": "语言",
+    "triggerLabel": "语言：{{language}}",
+    "followSystem": "跟随系统",
+    "followSystemWithLanguage": "跟随系统（{{language}}）",
+    "enUS": "English",
+    "zhCN": "中文"
+  },
+  "errors": {
+    "notFound": {
+      "code": "404",
+      "title": "页面未找到",
+      "description": "你访问的页面不存在，或已被移动。",
+      "backHome": "返回广场"
+    },
+    "generic": {
+      "title": "出了点问题",
+      "description": "发生了意外错误。你可以重试，或返回广场继续。",
+      "tryAgain": "重试",
+      "backHome": "返回广场"
+    }
+  },
+  "nav": {
+    "community": "社区",
+    "create": "创作",
+    "me": "我的"
+  },
+  "feed": {
+    "hot": "热榜",
+    "aiChartReady": "AI 谱面已生成",
+    "trending": "今日爆点",
+    "imported": "外部导入",
+    "generated": "AI 生成",
+    "likes": "点赞",
+    "play": "试玩",
+    "remix": "再创作",
+    "likedToast": "已加入喜欢",
+    "unlikedToast": "已取消喜欢",
+    "emptyTitle": "广场还很安静",
+    "emptyDesc": "去霓虹合成站点亮第一首歌吧",
+    "loadFailed": "广场加载失败",
+    "bpm": "{{bpm}} BPM",
+    "difficulty": "难度 {{n}}",
+    "autoChart": "自动扒谱"
+  },
+  "create": {
+    "title": "霓虹\n合成站",
+    "subtitle": "输入氛围或导入音乐，AI 会生成歌曲与可玩谱面。",
+    "promptPlaceholder": "描述想要的音乐氛围，例如：赛博雨夜、女声切片、128BPM……",
+    "promptDefault": "赛博雨夜、女声切片、128BPM、适合四键下落音游",
+    "generate": "点亮生成",
+    "import": "导入音乐",
+    "importedName": "已导入：{{name}}",
+    "importHint": "支持 MP3 / WAV / M4A",
+    "generating": "生成中：灯管逐段点亮",
+    "standby": "待机：灯管未点亮",
+    "done": "完成：歌曲与谱面已生成",
+    "chartTitle": "谱面预览",
+    "preview": "试玩谱面",
+    "publish": "发布到广场",
+    "publishing": "发布中…",
+    "publishedToast": "作品已发布到广场",
+    "needTitle": "先起个名字再发布",
+    "titlePlaceholder": "给你的作品起个名字",
+    "templateLabel": "表现模板 · 玩家进入后固定使用",
+    "tplStepMode": "1. 表现模式",
+    "tplStepLanes": "2. 轨道数",
+    "tplStepStyle": "3. 粒子形态",
+    "tplLaneCount": "{{n}} 轨",
+    "tplLaneName": "{{n}} 轨 · {{style}}",
+    "tplMode": {
+      "lane": "有轨",
+      "trackless": "无轨",
+      "ring": "圆盘"
+    },
+    "tplModeDesc": {
+      "lane": "轨道竖落 · 按键判定",
+      "trackless": "自由星尘 · 点触判定",
+      "ring": "环形触控 · 弧光判定"
+    },
+    "tplStyle": {
+      "dot": "圆点",
+      "hold": "长条",
+      "mixed": "混合"
+    },
+    "tplStyleDesc": {
+      "dot": "点按判定",
+      "hold": "长按拖尾",
+      "mixed": "圆点与长条"
+    },
+    "bpmAuto": "自动 BPM",
+    "detected": "检测到 {{bpm}} BPM",
+    "signInHint": "登录后即可发布作品",
+    "generatedTag": "AI 生成",
+    "importedTag": "外部导入"
+  },
+  "play": {
+    "score": "SCORE",
+    "combo": "COMBO",
+    "restart": "重开",
+    "finish": "结算",
+    "exit": "退出",
+    "loading": "正在点亮谱面…",
+    "tapToStart": "开始演出",
+    "loadingSynth": "正在合成霓虹音轨…",
+    "loadingImport": "正在解码导入音频…",
+    "lanes": "第 {{n}} 轨",
+    "laneN": "第 {{n}} 轨",
+    "hintKeys": "键盘 {{keys}} · 或点击屏幕",
+    "hold": "HOLD"
+  },
+  "result": {
+    "gradeS": "霓虹连击完成",
+    "gradeA": "电光闪烁",
+    "gradeB": "节拍入流",
+    "gradeC": "初见霓虹",
+    "gradeD": "信号微弱",
+    "desc": "你的节奏高光已可发布到社区。",
+    "score": "得分",
+    "maxCombo": "最大连击",
+    "accuracy": "准确率",
+    "again": "再玩一次",
+    "share": "分享到广场",
+    "sharedToast": "成绩卡已分享到广场",
+    "perfect": "PERFECT",
+    "great": "GREAT",
+    "good": "GOOD",
+    "miss": "MISS"
+  },
+  "me": {
+    "title": "我的\n夜间电台",
+    "subtitle": "生成、导入、试玩记录都在这里继续发布。",
+    "emptyTitle": "还没有作品",
+    "emptyDesc": "去合成站生成或导入第一首歌",
+    "goCreate": "去创作",
+    "published": "已发布",
+    "likes": "{{n}} 赞",
+    "plays": "{{n}} 次游玩",
+    "generatedTag": "AI 生成",
+    "importedTag": "外部导入"
+  }
+}

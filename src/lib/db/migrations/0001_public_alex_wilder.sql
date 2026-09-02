@@ -1,0 +1,1 @@
+ALTER TABLE "tracks" ADD COLUMN "template_id" varchar(32) DEFAULT 'lane4-dot' NOT NULL;
