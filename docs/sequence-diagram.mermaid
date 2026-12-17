@@ -1,0 +1,95 @@
+%% 「午夜霓虹」增量优化 —— 程序调用时序图（F1 + F2 + F3）
+%% 配套文档：docs/优化设计方案.md 第 4 节
+sequenceDiagram
+    autonumber
+    actor U as 用户/客户端
+    participant F as Feed (F1)
+    participant API as API Routes
+    participant Q as db/queries/tracks.ts
+    participant PF as filter-tracks.ts
+    participant MSG as notifications/messages.ts
+    participant MCP as buildMcpServer + Tools
+    participant SDK as @eazo/sdk
+
+    rect rgb(20, 21, 16)
+    Note over U,PF: ===== 场景一：F1 加载 → 筛选 → 点赞 =====
+    U->>F: 进入广场
+    F->>API: GET /api/tracks?limit=50
+    API->>Q: listTracks({viewerId, limit:50})
+    Q-->>API: TrackWithLike[]（createdAt 为 ISO 字符串）
+    API-->>F: { ok:true, tracks }
+    F->>F: setRawTracks(rows) —— 唯一可写数据源
+    F->>PF: useMemo filterAndSortTracks(rawTracks, filters)
+    PF-->>F: visibleTracks（createdAt 降序）
+    F-->>U: 渲染 TrackCard 列表
+
+    U->>F: 点击「最热」/ 选难度 9-12 / 输入"霓虹"
+    F->>F: setFilters(patch)
+    F->>PF: useMemo 重算（hot 时 likesCount 降序，并列回退时间）
+    PF-->>F: 新的 visibleTracks
+    alt 筛选结果为空
+        F-->>U: 友好空态 + 重置按钮
+        U->>F: 点击重置
+        F->>F: setFilters(DEFAULT_FILTERS)
+    else 有结果
+        F-->>U: 重渲染列表
+    end
+
+    U->>F: 点赞某作品
+    F->>F: setRawTracks 乐观更新（只改原始数据）
+    F->>API: POST /api/tracks/:id/like
+    API-->>F: { liked, likesCount }
+    F->>F: setRawTracks 同步真值 → 派生视图自动重算
+    end
+
+    rect rgb(16, 20, 24)
+    Note over U,SDK: ===== 场景二：F2 cron 每日摘要（业务文案 + 历史 Top3） =====
+    U->>API: GET /api/notifications/cron/daily-digest (Bearer CRON_SECRET)
+    API->>API: 校验 CRON_SECRET（原逻辑，失败 401/500）
+    API->>Q: listTopLikedTracks(3)
+    alt 查库失败
+        Q-->>API: throw
+        API-->>U: 500 { ok:false, error:"digest_failed" }
+        Note over API,SDK: 不调用 publish，避免空推送
+    else 查库成功
+        Q-->>API: Track[]（likesCount 降序 limit 3）
+        API->>MSG: buildDailyDigestMessage(top)
+        MSG-->>API: { title:"午夜霓虹 · 今日热门", body:"...Top3..." }
+        API->>SDK: notifications.publish({ ...message, data:{ source, topTrackIds } })
+        SDK-->>API: result
+        API-->>U: 200 result
+    end
+    end
+
+    rect rgb(24, 16, 24)
+    Note over U,Q: ===== 场景三：F3 MCP 只读工具（tools/list 与 tools/call） =====
+    U->>API: /api/mcp 握手或 tools/list / tools/call（携带 session）
+    API->>API: requireAuth → auth.user.id
+    API->>MCP: buildMcpServer(userId)
+    MCP->>MCP: registerReadOnlyTrackTools 注册 3 个工具
+    MCP-->>API: McpServer（无写工具）
+    API-->>U: transport.handleRequest(request)
+    alt tools/list
+        U->>API: tools/list
+        API-->>U: list_tracks / get_track / list_my_tracks + schema
+    else tools/call list_tracks(limit=5)
+        U->>API: tools/call
+        API->>Q: listTracks({ limit:5 }) —— 不传 viewerId
+        Q-->>API: TrackWithLike[]
+        API-->>U: { content:[{type:"text",text:JSON}], structuredContent:{tracks,count} }
+    else tools/call get_track(id)
+        API->>Q: getTrackById(id)
+        alt 未找到
+            Q-->>API: undefined
+            API-->>U: isError:true "未找到该作品：{id}"
+        else 找到
+            Q-->>API: Track
+            API-->>U: structuredContent:{ track: TrackDetail }
+        end
+    else tools/call list_my_tracks(limit=20)
+        API->>Q: listMyTracks(userId) + slice(0,limit)
+        Note over API,Q: userId 来自闭包，非工具入参 → 越权不可达
+        Q-->>API: Track[]
+        API-->>U: structuredContent:{ tracks, count }
+    end
+    end

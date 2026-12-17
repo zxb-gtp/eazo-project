@@ -1,0 +1,119 @@
+%% 「午夜霓虹」增量优化 —— 数据结构与模块类图（F1 + F2 + F3）
+%% 配套文档：docs/优化设计方案.md 第 3.6 节
+classDiagram
+    class Feed {
+        -rawTracks: TrackWithLike[] | null
+        -filters: FeedFilters
+        -error: boolean
+        +load() Promise~void~
+        +handleLike(id: string) Promise~void~
+        +visibleTracks() TrackWithLike[]
+        +resetFilters() void
+    }
+    class FeedToolbar {
+        +sort: SortKey
+        +keyword: string
+        +onSortChange(sort: SortKey) void
+        +onKeywordChange(kw: string) void
+    }
+    class FeedFiltersPanel {
+        +mode: ModeFilter
+        +difficulty: RangeKey
+        +bpm: RangeKey
+        +onChange(patch: Partial~FeedFilters~) void
+        +onReset() void
+    }
+    class TrackFilterService {
+        <<module>> lib/community/filter-tracks.ts
+        +DEFAULT_FILTERS: FeedFilters
+        +DIFFICULTY_RANGES: Record~RangeKey, tuple~
+        +BPM_RANGES: Record~RangeKey, tuple~
+        +timeOf(v: Date|string) number
+        +filterAndSortTracks(tracks, filters) TrackWithLike[]
+    }
+    class TrackQueries {
+        <<module>> lib/db/queries/tracks.ts
+        +listTracks(opts) Promise~TrackWithLike[]~
+        +getTrackById(id) Promise~Track~
+        +listMyTracks(userId) Promise~Track[]~
+        +listTopLikedTracks(limit) Promise~Track[]~
+    }
+    class NotificationMessages {
+        <<module>> lib/notifications/messages.ts
+        +buildDailyDigestMessage(tracks) NotificationMessage
+        +buildTestMessage(label) NotificationMessage
+    }
+    class DailyDigestRoute {
+        +GET(request) Promise~NextResponse~
+    }
+    class TestNotificationRoute {
+        +POST(request) Promise~NextResponse~
+    }
+    class McpServerBuilder {
+        +buildMcpServer(userId: string) McpServer
+    }
+    class ReadOnlyTrackTools {
+        <<module>> lib/mcp/tools/tracks.ts
+        +registerReadOnlyTrackTools(server, userId) void
+        +list_tracks(input) CallToolResult
+        +get_track(input) CallToolResult
+        +list_my_tracks(input) CallToolResult
+    }
+    class TrackWithLike {
+        +id: string
+        +userId: string
+        +title: string
+        +artist: string
+        +bpm: number
+        +difficulty: number
+        +tags: string[]
+        +prompt: string|null
+        +sourceType: string
+        +coverSeed: number
+        +chartSeed: number
+        +templateId: string
+        +likesCount: number
+        +playsCount: number
+        +createdAt: Date|string
+        +liked: boolean
+    }
+    class FeedFilters {
+        <<type>> SortKey/LaneFilter/RangeKey
+        +sort: "latest"|"hot"
+        +mode: "all"|"lane"|"trackless"|"ring"
+        +difficulty: RangeKey
+        +bpm: RangeKey
+        +keyword: string
+    }
+    class TrackSummary {
+        <<type>> MCP 列表返回
+        +id, title, artist, bpm, difficulty
+        +tags, templateId, likesCount, playsCount
+        +createdAt: string(ISO)
+    }
+    class TrackDetail {
+        <<type>> MCP 详情返回
+        +继承 TrackSummary
+        +userId, prompt, sourceType
+        +coverSeed, chartSeed
+    }
+    class NotificationMessage {
+        <<type>>
+        +title: string
+        +body: string
+    }
+
+    Feed --> FeedToolbar : renders
+    Feed --> FeedFiltersPanel : renders
+    Feed --> TrackWithLike : renders
+    Feed --> FeedFilters : holds state
+    Feed ..> TrackFilterService : useMemo derives visibleTracks
+    TrackFilterService ..> TrackWithLike : filters & sorts
+    DailyDigestRoute ..> TrackQueries : listTopLikedTracks
+    DailyDigestRoute ..> NotificationMessages : buildDailyDigestMessage
+    TestNotificationRoute ..> NotificationMessages : buildTestMessage
+    NotificationMessages ..> NotificationMessage : returns
+    McpServerBuilder --> ReadOnlyTrackTools : registers
+    ReadOnlyTrackTools ..> TrackQueries : read-only calls
+    ReadOnlyTrackTools ..> TrackSummary : returns
+    ReadOnlyTrackTools ..> TrackDetail : returns
