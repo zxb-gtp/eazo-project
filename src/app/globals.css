@@ -57,7 +57,8 @@
 }
 
 body {
-  font-family: "Inter", "Helvetica Neue", Arial, sans-serif;
+  /* B 方向字体族：HarmonyOS Sans 系统栈，数字使用 tabular-nums 工具类 */
+  font-family: "HarmonyOS Sans", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
   /* Kill the ~300ms synthetic click delay on touch devices. */
   touch-action: manipulation;
 }
@@ -106,16 +107,8 @@ body {
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
-  /* Midnight Neon brand tokens (dark product surface) */
-  --neon-bg: #050509;
-  --neon-ink: #f4f4f2;
-  --neon-muted: #d6d0bd;
-  --neon-cyan: #19f7ff;
-  --neon-pink: #ff2bd6;
-  --neon-yellow: #efc522;
-  --neon-green: #66ffbd;
-  --neon-line: rgba(244, 244, 242, 0.14);
-  --neon-panel: rgba(13, 16, 24, 0.46);
+  /* Brand tokens now live in the semantic layer below (§5.1). shadcn oklch
+     declarations above are kept intact; B overrides them at theme time. */
   /* Eazo host-aware mobile minimums — one owner per edge (see app shell) */
   --eazo-safe-area-top: max(56px, env(safe-area-inset-top, 0px));
   --eazo-safe-area-bottom: max(34px, env(safe-area-inset-bottom, 0px));
@@ -153,17 +146,66 @@ body {
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
-  --neon-bg: #050509;
-  --neon-ink: #f4f4f2;
-  --neon-muted: #d6d0bd;
-  --neon-cyan: #19f7ff;
-  --neon-pink: #ff2bd6;
-  --neon-yellow: #efc522;
-  --neon-green: #66ffbd;
-  --neon-line: rgba(244, 244, 242, 0.14);
-  --neon-panel: rgba(13, 16, 24, 0.46);
+  /* --neon-* compatibility aliases are declared once in the semantic layer. */
   --eazo-safe-area-top: max(56px, env(safe-area-inset-top, 0px));
   --eazo-safe-area-bottom: max(34px, env(safe-area-inset-bottom, 0px));
+}
+
+/* ---- §5.1 Semantic token layer (selected direction: B 华为音乐深色沉浸风) ----
+   One owner per visual meaning; components consume these names only. The
+   shadcn oklch declarations above are preserved, and the B values below
+   override them at theme time so `bg-card` / `bg-primary` / `border-border`
+   resolve to the same palette. `:root` carries the defaults, and
+   `data-theme="b"` makes the choice explicit and switchable. */
+:root,
+[data-theme="b"] {
+  --bg: #0C0C0E;
+  --surface: #1C1C1F;
+  --card: #232326;
+  --primary: #E60012;
+  --accent: #FFC940;
+  --grad: linear-gradient(135deg, #E60012, #FF4D5E);
+  --ink: #FFFFFF;
+  --muted: #A0A0A8;
+  --line: rgba(255, 255, 255, .10);
+  --success: #3DD598;
+  --like: #E60012;
+  --r-card: 22px;
+  --r-btn: 999px;
+  --r-input: 20px;
+  --shadow: 0 20px 60px rgba(0, 0, 0, .6), 0 0 40px rgba(230, 0, 18, .18);
+  --chip-bg: #2A2A2E;
+  --panel: rgba(255, 255, 255, .06);
+
+  /* shadcn oklch token alignment (originals kept in the blocks above) */
+  --background: #0C0C0E;
+  --foreground: #FFFFFF;
+  --card-foreground: #FFFFFF;
+  --popover: #1C1C1F;
+  --popover-foreground: #FFFFFF;
+  --primary-foreground: #FFFFFF;
+  --secondary: #2A2A2E;
+  --secondary-foreground: #FFFFFF;
+  /* --muted is the semantic text-secondary (#A0A0A8), so shadcn surface
+     utilities use --chip-bg / --card instead of bg-muted. */
+  --muted-foreground: #A0A0A8;
+  --accent-foreground: #0C0C0E;
+  --destructive: #E60012;
+  --border: rgba(255, 255, 255, .10);
+  --input: rgba(255, 255, 255, .10);
+  --ring: #E60012;
+  --radius: 0.75rem;
+
+  /* Compatibility aliases: untouched components keep resolving. */
+  --neon-bg: var(--bg);
+  --neon-ink: var(--ink);
+  --neon-muted: var(--muted);
+  --neon-cyan: var(--primary);
+  --neon-pink: var(--accent);
+  --neon-yellow: var(--accent);
+  --neon-green: var(--success);
+  --neon-line: var(--line);
+  --neon-panel: var(--panel);
 }
 
 @layer base {
@@ -180,10 +222,11 @@ body {
 
 /* ---- Midnight Neon shared motion + surface utilities ---- */
 
+/* B: 2s / 1.4× — 氛围呼吸，克制不刺眼 */
 @keyframes neon-pulse {
   50% {
-    transform: scale(1.8);
-    opacity: 0.45;
+    transform: scale(1.4);
+    opacity: 0.62;
   }
 }
 
@@ -192,14 +235,22 @@ body {
 @keyframes cta-breathe {
   50% {
     filter: brightness(1.08);
-    box-shadow: 0 0 46px rgba(25, 247, 255, 0.55);
+    box-shadow: 0 0 46px rgba(230, 0, 18, 0.45);
   }
 }
 
+/* B: 红色波形律动，仅缩放 + 亮度，不再做 hue-rotate */
 @keyframes neon-beat {
   50% {
-    height: calc(8px + var(--h) * 1.45px);
-    filter: hue-rotate(55deg);
+    transform: scaleY(1.18);
+    filter: brightness(1.15);
+  }
+}
+
+/* 黑胶唱片：12s / 圈，缓慢旋转 */
+@keyframes vinyl-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -268,34 +319,55 @@ body {
 }
 
 @layer utilities {
+  /* B: 红 / 暖金演出灯，去掉青粉色调 */
   .neon-glow-cyan {
-    text-shadow: 0 0 18px rgba(25, 247, 255, 0.55);
+    text-shadow: 0 0 18px rgba(230, 0, 18, 0.55);
   }
   .neon-glow-pink {
-    text-shadow: 0 0 28px rgba(255, 43, 214, 0.55);
+    text-shadow: 0 0 28px rgba(230, 0, 18, 0.45);
   }
   .neon-glow-yellow {
-    text-shadow: 0 0 22px rgba(239, 197, 34, 0.6);
+    text-shadow: 0 0 22px rgba(255, 201, 64, 0.55);
   }
   .neon-glass {
-    background: rgba(6, 8, 14, 0.72);
+    background: rgba(12, 12, 14, 0.72);
     backdrop-filter: blur(22px);
     -webkit-backdrop-filter: blur(22px);
   }
   .neon-panel {
     background: linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.1),
-      rgba(255, 255, 255, 0.04)
+      rgba(255, 255, 255, 0.06),
+      rgba(255, 255, 255, 0.02)
     );
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
   }
   .neon-border {
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    border: 1px solid var(--line);
   }
   .animate-neon-rise {
-    animation: neon-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: neon-rise 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .vinyl-disc {
+    animation: vinyl-spin 12s linear infinite;
+    transform-origin: 50% 50%;
+  }
+  .scroll-edge-fade {
+    -webkit-mask-image: linear-gradient(
+      90deg,
+      transparent 0,
+      #000 18px,
+      #000 calc(100% - 18px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      90deg,
+      transparent 0,
+      #000 18px,
+      #000 calc(100% - 18px),
+      transparent 100%
+    );
   }
   .scrollbar-none {
     scrollbar-width: none;
@@ -306,12 +378,25 @@ body {
   }
 }
 
+/* reduced-motion 白名单降级：只停装饰性动画，Stage 内功能性音符动画
+   （chart-note-fall 游玩音符、neon-judge、下落音符）不套用 .neon-decorative，
+   因此保持可判定。黑胶降级为静态唱片。 */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *:before,
-  *:after {
+  .neon-decorative,
+  .neon-decorative::before,
+  .neon-decorative::after,
+  .animate-neon-rise {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  .vinyl-disc {
+    animation: none !important;
+    transform: none !important;
+  }
+  .neon-glow-cyan,
+  .neon-glow-pink,
+  .neon-glow-yellow {
+    text-shadow: none;
   }
 }

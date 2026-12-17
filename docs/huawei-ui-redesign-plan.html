@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>午夜霓虹 · 华为应用模式全站 UI 重构设计方案 | Eazo</title>
+<style>
+:root{
+  --doc-bg:#F5F7FB; --doc-surface:#FFFFFF; --doc-ink:#182231; --doc-muted:#6B7688;
+  --doc-line:#E6EBF4; --doc-soft:#EEF2FA; --brand:#0A59F7; --brand-2:#7B4DFF;
+  --grad:linear-gradient(135deg,#0A59F7,#7B4DFF); --ok:#00A870; --warn:#C77700; --danger:#E0413E;
+  --radius:14px; --shadow:0 2px 8px rgba(24,34,49,.05),0 12px 36px rgba(24,34,49,.06);
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --sans:"HarmonyOS Sans",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--doc-bg);color:var(--doc-ink);font-family:var(--sans);font-size:15px;line-height:1.75;-webkit-font-smoothing:antialiased}
+a{color:var(--brand);text-decoration:none}
+a:hover{text-decoration:underline}
+code,.mono{font-family:var(--mono);font-size:.88em;background:var(--doc-soft);padding:2px 6px;border-radius:5px;color:#334;word-break:break-word}
+pre{background:#182231;color:#E8EEFA;border-radius:10px;padding:16px 18px;overflow:auto;font-family:var(--mono);font-size:12.5px;line-height:1.7}
+pre code{background:none;color:inherit;padding:0}
+
+/* layout */
+.wrap{display:grid;grid-template-columns:264px minmax(0,1fr);max-width:1400px;margin:0 auto;gap:0}
+.toc{position:sticky;top:0;height:100vh;overflow:auto;padding:28px 18px 40px 26px;border-right:1px solid var(--doc-line);background:rgba(255,255,255,.7);backdrop-filter:blur(12px)}
+.toc .brandline{display:flex;align-items:center;gap:9px;font-weight:800;font-size:14px;letter-spacing:.02em;margin-bottom:4px}
+.toc .brandline .dot{width:11px;height:11px;border-radius:50%;background:var(--grad);box-shadow:0 0 12px rgba(10,89,247,.4)}
+.toc .sub{font-size:11.5px;color:var(--doc-muted);margin-bottom:22px;letter-spacing:.04em}
+.toc ul{list-style:none;margin:0;padding:0}
+.toc li a{display:block;padding:6px 10px;border-radius:8px;font-size:13px;color:var(--doc-muted);border-left:2px solid transparent;transition:.15s}
+.toc li a:hover{background:var(--doc-soft);color:var(--doc-ink);text-decoration:none}
+.toc li a.active{background:var(--doc-soft);color:var(--brand);font-weight:700;border-left-color:var(--brand)}
+.toc li.sub a{padding-left:24px;font-size:12.3px}
+.toc .toc-foot{margin-top:26px;padding-top:16px;border-top:1px solid var(--doc-line);font-size:11px;color:var(--doc-muted);line-height:1.7}
+.main{padding:0 56px 100px;min-width:0;max-width:1100px}
+
+/* cover */
+.cover{padding:64px 0 40px;border-bottom:1px solid var(--doc-line);margin-bottom:44px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.12em;color:var(--brand);background:var(--doc-soft);padding:6px 13px;border-radius:999px;text-transform:uppercase}
+.cover h1{font-size:40px;line-height:1.2;letter-spacing:-1px;margin:20px 0 12px;font-weight:800}
+.cover .lead{font-size:17px;color:var(--doc-muted);max-width:760px;margin:0 0 28px}
+.meta{display:flex;flex-wrap:wrap;gap:10px}
+.meta span{font-size:12.5px;background:var(--doc-surface);border:1px solid var(--doc-line);border-radius:8px;padding:6px 12px;color:var(--doc-muted)}
+.meta span b{color:var(--doc-ink);font-weight:700}
+.status-strip{margin-top:26px;display:flex;flex-wrap:wrap;gap:10px}
+.status-strip .st{display:flex;align-items:center;gap:8px;background:var(--doc-surface);border:1px solid var(--doc-line);border-radius:10px;padding:11px 15px;font-size:12.5px;box-shadow:var(--shadow)}
+.status-strip .st i{width:8px;height:8px;border-radius:50%;background:var(--ok);font-style:normal}
+.status-strip .st.pending i{background:var(--warn)}
+
+/* sections */
+section{scroll-margin-top:20px;margin-bottom:56px}
+h2{font-size:25px;font-weight:800;letter-spacing:-.5px;margin:0 0 6px;padding-bottom:0}
+h2 .num{display:inline-block;font-family:var(--mono);font-size:13px;color:var(--brand);background:var(--doc-soft);border-radius:7px;padding:4px 9px;margin-right:12px;vertical-align:3px;font-weight:700}
+.sec-desc{color:var(--doc-muted);font-size:14px;margin:0 0 24px;padding-left:0}
+h3{font-size:17.5px;font-weight:750;margin:32px 0 12px;letter-spacing:-.2px}
+h4{font-size:14.5px;font-weight:750;margin:22px 0 9px;color:var(--doc-ink)}
+p{margin:0 0 14px}
+ul,ol{margin:0 0 16px;padding-left:22px}
+li{margin:5px 0}
+.card{background:var(--doc-surface);border:1px solid var(--doc-line);border-radius:var(--radius);padding:22px 26px;box-shadow:var(--shadow);margin-bottom:18px}
+.card.tint{background:linear-gradient(180deg,#fff, #F8FAFF)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+
+/* tables */
+table{width:100%;border-collapse:collapse;font-size:13.2px;background:var(--doc-surface);border:1px solid var(--doc-line);border-radius:10px;overflow:hidden;margin:14px 0 20px}
+th{background:var(--doc-soft);text-align:left;font-weight:750;padding:10px 13px;border-bottom:1px solid var(--doc-line);white-space:nowrap;font-size:12.5px}
+td{padding:9px 13px;border-bottom:1px solid var(--doc-line);vertical-align:top}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#FAFCFF}
+td code{font-size:11.8px}
+.small{font-size:12.5px;color:var(--doc-muted)}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--doc-soft);color:var(--brand);margin-right:4px}
+.tag.ok{background:#E6F7F0;color:var(--ok)}
+.tag.warn{background:#FFF3E0;color:var(--warn)}
+.tag.p0{background:#FDECEC;color:var(--danger)}
+.tag.p1{background:#FFF3E0;color:var(--warn)}
+.tag.p2{background:var(--doc-soft);color:var(--brand)}
+.tag.rec{background:var(--grad);color:#fff}
+
+/* color tokens */
+.tokens{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0 18px}
+.tok{border:1px solid var(--doc-line);border-radius:10px;overflow:hidden;background:var(--doc-surface)}
+.tok .sw{height:38px}
+.tok .info{padding:8px 10px;font-size:11.5px;line-height:1.5}
+.tok .info b{display:block;font-size:11.5px;color:var(--doc-ink)}
+.tok .info span{font-family:var(--mono);font-size:10.8px;color:var(--doc-muted)}
+
+/* direction blocks */
+.dir{background:var(--doc-surface);border:1px solid var(--doc-line);border-radius:var(--radius);padding:0;overflow:hidden;box-shadow:var(--shadow);margin-bottom:20px}
+.dir .head{display:flex;align-items:center;gap:14px;padding:18px 24px;border-bottom:1px solid var(--doc-line)}
+.dir .badge{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:19px;flex:none}
+.dir .head h3{margin:0;font-size:18px}
+.dir .head .one{font-size:12.5px;color:var(--doc-muted);margin-top:2px}
+.dir .body{padding:20px 24px}
+.dir .body p:last-child{margin-bottom:0}
+.pill{display:inline-block;font-size:11.5px;padding:3px 10px;border-radius:999px;background:var(--doc-soft);color:var(--doc-muted);margin:0 5px 5px 0}
+
+/* callouts */
+.note{border-left:3px solid var(--brand);background:#F4F8FF;border-radius:0 10px 10px 0;padding:14px 18px;margin:16px 0;font-size:13.5px}
+.note.warn{border-left-color:var(--warn);background:#FFF9F0}
+.note.danger{border-left-color:var(--danger);background:#FFF5F5}
+.note b{color:var(--doc-ink)}
+
+/* flow */
+.flow{font-family:var(--mono);font-size:11.8px;line-height:1.9;background:#182231;color:#DCE6FA;border-radius:10px;padding:16px 18px;overflow:auto;white-space:pre;margin:12px 0 18px}
+
+/* kv */
+.kv{display:grid;grid-template-columns:130px 1fr;gap:0;font-size:13.5px}
+.kv dt{font-weight:700;padding:9px 0;border-bottom:1px solid var(--doc-line)}
+.kv dd{margin:0;padding:9px 0;border-bottom:1px solid var(--doc-line);color:var(--doc-muted)}
+.kv dt:last-of-type,.kv dd:last-of-type{border-bottom:none}
+
+/* checklist */
+.check{list-style:none;padding:0;margin:12px 0 0}
+.check li{position:relative;padding-left:26px;margin:9px 0;font-size:13.5px}
+.check li:before{content:"";position:absolute;left:2px;top:6px;width:14px;height:14px;border:2px solid var(--brand);border-radius:4px}
+.check li.done:before{background:var(--brand);box-shadow:inset 0 0 0 2px #fff}
+
+/* phase */
+.phase{display:grid;grid-template-columns:36px 1fr;gap:16px;margin-bottom:18px}
+.phase .pn{width:36px;height:36px;border-radius:10px;background:var(--grad);color:#fff;display:grid;place-items:center;font-weight:800;font-size:13px}
+.phase .pc{background:var(--doc-surface);border:1px solid var(--doc-line);border-radius:12px;padding:16px 20px;box-shadow:var(--shadow)}
+.phase .pc h4{margin:0 0 8px;font-size:15px}
+
+.footer{border-top:1px solid var(--doc-line);padding-top:24px;color:var(--doc-muted);font-size:12.5px}
+#topBtn{position:fixed;right:24px;bottom:24px;width:42px;height:42px;border-radius:50%;background:var(--grad);color:#fff;border:none;cursor:pointer;font-size:18px;box-shadow:0 8px 24px rgba(10,89,247,.3);opacity:0;pointer-events:none;transition:.2s}
+#topBtn.show{opacity:1;pointer-events:auto}
+
+@media(max-width:1050px){
+  .wrap{grid-template-columns:1fr}
+  .toc{position:static;height:auto;border-right:none;border-bottom:1px solid var(--doc-line);padding:18px 24px}
+  .toc ul{display:flex;flex-wrap:wrap;gap:4px}
+  .toc li.sub{display:none}
+  .toc .toc-foot{display:none}
+  .main{padding:0 28px 80px}
+  .grid2,.grid3,.grid4,.tokens{grid-template-columns:1fr 1fr}
+}
+@media(max-width:640px){
+  .main{padding:0 18px 70px}
+  .cover{padding:40px 0 28px}
+  .cover h1{font-size:29px}
+  .grid2,.grid3,.grid4,.tokens{grid-template-columns:1fr}
+  table{font-size:12px;display:block;overflow:auto}
+}
+@media print{
+  .toc,#topBtn{display:none}
+  .wrap{grid-template-columns:1fr}
+  .main{padding:0}
+  body{background:#fff;font-size:12px}
+  .card,.dir,.phase .pc{box-shadow:none;break-inside:avoid}
+  section{break-inside:auto}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc" aria-label="文档目录">
+  <div class="brandline"><span class="dot"></span> 午夜霓虹 · UI 重构</div>
+  <div class="sub">华为应用模式设计方案 / v1.0</div>
+  <ul id="tocList">
+    <li><a href="#s0">0. 方案总览</a></li>
+    <li><a href="#s1">1. 现状诊断</a></li>
+    <li class="sub"><a href="#s1a">1.1 现有视觉体系</a></li>
+    <li class="sub"><a href="#s1b">1.2 可用性问题清单</a></li>
+    <li><a href="#s2">2. 华为应用模式设计原则</a></li>
+    <li><a href="#s3">3. 四套视觉方向</a></li>
+    <li class="sub"><a href="#s3a">3.1 A 明亮卡片风</a></li>
+    <li class="sub"><a href="#s3b">3.2 B 深色沉浸风</a></li>
+    <li class="sub"><a href="#s3c">3.3 C 高级灰克制风</a></li>
+    <li class="sub"><a href="#s3d">3.4 D 商务简洁风</a></li>
+    <li class="sub"><a href="#s3e">3.5 横向对比与推荐</a></li>
+    <li><a href="#s4">4. 信息架构与交互规范</a></li>
+    <li class="sub"><a href="#s4a">4.1 导航范式</a></li>
+    <li class="sub"><a href="#s4b">4.2 四页信息层级</a></li>
+    <li class="sub"><a href="#s4c">4.3 关键交互流程</a></li>
+    <li class="sub"><a href="#s4d">4.4 无障碍与触控</a></li>
+    <li class="sub"><a href="#s4e">4.5 动效与状态反馈</a></li>
+    <li><a href="#s5">5. 设计 Token 与组件规范</a></li>
+    <li><a href="#s6">6. 工程落地清单</a></li>
+    <li><a href="#s7">7. 实施阶段与验收</a></li>
+    <li><a href="#s8">8. 待拍板事项</a></li>
+  </ul>
+  <div class="toc-foot">
+    产出：UI 设计全栈专家团<br>
+    视觉方向 / 体验规范 / 前端落地<br>
+    主理人汇编 · 2026-12-17
+  </div>
+</nav>
+
+<main class="main">
+  <header class="cover">
+    <span class="eyebrow">Design Specification · v1.0</span>
+    <h1>午夜霓虹 · 华为应用模式<br>全站 UI 重构设计方案</h1>
+    <p class="lead">面向 Eazo 平台内移动端音乐节奏游戏社区「午夜霓虹」，以华为 / HarmonyOS 应用模式重构全站视觉与体验。本方案由三阶段专家产出汇编而成，是风格方向拍板后的工程执行依据。</p>
+    <div class="meta">
+      <span><b>项目</b>　zxb-gtp/eazo-project</span>
+      <span><b>技术栈</b>　Next.js 16 / React 19 / Tailwind 4 / shadcn</span>
+      <span><b>范围</b>　全站 UI 整体重构</span>
+      <span><b>日期</b>　2026-12-17</span>
+      <span><b>形态</b>　设计方案（不含真实代码改动）</span>
+    </div>
+    <div class="status-strip">
+      <div class="st"><i></i> Phase 1 视觉方向：4 套方向已定义</div>
+      <div class="st"><i></i> Phase 2 体验规范：已产出</div>
+      <div class="st"><i></i> Phase 3 提案网页：已交付并验证</div>
+      <div class="st"><i></i> B 方向真实源码重构：已实施并通过构建与渲染验证</div>
+    </div>
+  </header>
+
+  <!-- ============ 0 ============ -->
+  <section id="s0">
+    <h2><span class="num">00</span>方案总览</h2>
+    <p class="sec-desc">一页看懂：为什么改、改成什么、怎么落地、还差什么决定。</p>
+    <div class="card tint">
+      <h3 style="margin-top:0">目标与边界</h3>
+      <dl class="kv">
+        <dt>要解决的问题</dt><dd>现有「赛博霓虹暗黑风」高饱和撞色、发光与扫描线过度，控件热区与对比度不达标，退出/中断/草稿等状态缺恢复机制，整体与华为应用市场的系统级观感不一致。</dd>
+        <dt>改造目标</dt><dd>建立一套符合 HarmonyOS 设计惯例的语义化 Token 与组件规范；四页信息层级重排；交互流程补齐状态恢复与反馈；游玩页沉浸感与可访问性兼顾。</dd>
+        <dt>本期范围</dt><dd>全站 4 个页面 + 外壳 + 公共组件 + 主题层 + i18n 文案；<b>不含</b>业务逻辑重构、真实 AI 生成、音频持久化、成绩榜、数据库改动。</dd>
+        <dt>保留的产品识别</dt><dd>作品卡片、28 根波形柱、游玩键位（lane / trackless / ring）、点赞 · 播放 · Remix 三动作、确定性 seed 封面。四套方向均不改为通用后台。</dd>
+        <dt>交付物</dt><dd>① 可交互风格提案网页 <code>huawei-style-proposal.html</code>（4 方向 × 4 屏，选方向用）；② 本设计方案文档（执行依据）。</dd>
+      </dl>
+    </div>
+    <div class="grid3">
+      <div class="card"><h4 style="margin-top:0">四套方向</h4><p class="small">A 明亮卡片 / B 深色沉浸 / C 高级灰 / D 商务简洁。在明度、主色、材质、密度四维拉开，任意两套至少 3 项不同。</p></div>
+      <div class="card"><h4 style="margin-top:0">推荐排序</h4><p class="small"><span class="tag rec">A ≈ B</span> &gt; C &gt; D。A 最贴合「正宗鸿蒙外观」，B 最贴合音乐游戏氛围且迁移成本最低。</p></div>
+      <div class="card"><h4 style="margin-top:0">当前状态</h4><p class="small">方向已定 B，§6 工程清单已在 <code>eazo-project/</code> 真实源码落地；<code>next build</code> 通过，dev server 实测社区 / 创作 / 游玩三页渲染正常。剩余为可选深化项（§8）。</p></div>
+    </div>
+    <div class="note"><b>阅读路径：</b>若你只想挑风格，直接看配套提案网页；若你要评估改造工作量与规范，重点看 §1.2 问题清单、§4 交互规范、§6 工程落地清单。</div>
+  </section>
+
+  <!-- ============ 1 ============ -->
+  <section id="s1">
+    <h2><span class="num">01</span>现状诊断</h2>
+    <p class="sec-desc">基于逐文件核对源码得出，事实以 <code>src/</code> 为准（仓库 README 为脚手架原文，与实际功能不符）。</p>
+    <div class="card">
+      <h3 id="s1a" style="margin-top:0">1.1 现有视觉与结构体系</h3>
+      <table>
+        <tr><th style="width:120px">维度</th><th>现状</th></tr>
+        <tr><td>产品</td><td>一句话 / 导入音频 → 确定性生成 48s 合成音乐 + 谱面 → 发布社区供点赞 / 游玩 / Remix。</td></tr>
+        <tr><td>外壳</td><td><code>app-shell.tsx</code>：桌面径向渐变背景 + 居中 430px 手机框（<code>md:rounded-[38px]</code>），底部三 Tab（社区 / 创作 / 我的），<code>/play</code> 隐藏 Tab 全屏沉浸。</td></tr>
+        <tr><td>主题层</td><td><code>globals.css</code> 内 <code>--neon-*</code>：<code>--neon-bg #050509</code>、<code>--neon-cyan #19f7ff</code>、<code>--neon-pink #ff2bd6</code>、<code>--neon-yellow #efc522</code>、<code>--neon-green</code>、<code>--neon-line</code>、<code>--neon-panel</code>；另有 shadcn 全套 oklch token 与 <code>--radius:0.625rem</code>。</td></tr>
+        <tr><td>动效</td><td>8 组 keyframes：<code>neon-pulse</code> / <code>cta-breathe</code> / <code>neon-beat</code> / <code>neon-judge</code> / <code>neon-tube</code> / <code>neon-rise</code> / <code>chart-note-fall</code> / <code>neon-scan</code>；工具类 <code>.neon-glow-*</code> / <code>.neon-glass</code> / <code>.neon-panel</code> / <code>.neon-border</code>。</td></tr>
+        <tr><td>社区广场</td><td><code>feed.tsx</code> + <code>track-card.tsx</code>：TikTok 式全屏 snap 卡片；程序化渐变封面 + <code>CITY_SKYLINE</code> 剪影 + 28 根波形柱；右侧 52px 竖排 ♥ / ▶ / ✦ 操作栏；底部键位提示；顶栏排序 / 搜索 / 筛选。</td></tr>
+        <tr><td>创作工作台</td><td><code>studio.tsx</code>（约 540 行）：prompt 输入 / 导入音频 / 模拟生成进度 → 谱面预览网格 → 三步模板（模式 → 轨道数 → 音符样式）→ 标题 → 试玩 / 发布。</td></tr>
+        <tr><td>我的作品</td><td><code>my-tracks.tsx</code>：登录态 + 作品列表（标题 / 来源 / BPM / 难度 / 赞数 / 播放数）。</td></tr>
+        <tr><td>节奏游玩页</td><td><code>rhythm-game.tsx</code>（约 1070 行）：状态机 loading→ready→starting→playing→finished；lane 4/6/8 轨、trackless 8 向辐射、ring 12 扇区三模式；SCORE / COMBO HUD、判定窗 200ms、评级 S/A/B/C/D。</td></tr>
+        <tr><td>国际化</td><td>i18next + <code>src/i18n/locales/{zh-CN,en-US}.json</code>，中英各约 158 行。</td></tr>
+      </table>
+      <div class="note"><b>关键结论：</b>主题层已高度集中（<code>--neon-*</code>），因此换肤可只在 <code>globals.css</code> 增一层语义 Token 映射，保留旧名做兼容层即可，无需大范围改类名。这是本次重构成本可控的核心原因。</div>
+    </div>
+
+    <div class="card">
+      <h3 id="s1b" style="margin-top:0">1.2 可用性问题清单（体验专家逐文件核对）</h3>
+      <table>
+        <tr><th style="width:52px">级别</th><th style="width:150px">位置</th><th>问题</th><th style="width:230px">改法</th></tr>
+        <tr><td><span class="tag p0">P0</span></td><td>游玩页 <code>exitGame()</code></td><td>退出无确认，playing 中一次误触即丢失成绩</td><td>首次返回→暂停；二次→「退出演出？」确认</td></tr>
+        <tr><td><span class="tag p0">P0</span></td><td><code>globals.css:309</code></td><td>reduced-motion 一刀切 <code>animation-duration:.01ms</code>，把功能性音符动画一起干掉</td><td>按 class 白名单降级，Stage 内元素不套用</td></tr>
+        <tr><td><span class="tag p0">P0</span></td><td><code>layout.tsx</code> / sonner</td><td>Toaster 挂 body，桌面居中手机框下飘到屏幕右下角，脱离语境</td><td>挂 AppShell 内，<code>top-center offset 120</code></td></tr>
+        <tr><td><span class="tag p1">P1</span></td><td>社区筛选 / 搜索</td><td>chip 约 20–26px 高 / 10px 字；搜索按钮 30×30</td><td>chip 12px 字 / 36px 高；触发器与搜索 44×44</td></tr>
+        <tr><td><span class="tag p1">P1</span></td><td>游玩控制</td><td>退出 / 重开 / 结算 40×40 &lt; 44px</td><td>统一 44×44，间距 ≥8px</td></tr>
+        <tr><td><span class="tag p1">P1</span></td><td>多处 <code>text-white/25</code></td><td>键位提示 / placeholder 对比度不足 4.5:1</td><td>改 <code>--neon-muted</code> 或 ≥60% 白</td></tr>
+        <tr><td><span class="tag p1">P1</span></td><td><code>rhythm-game.tsx</code> 末尾 useEffect</td><td>键盘监听每次 render 解绑重绑且全局抢键</td><td>一次注册 + 最新 ref；焦点在表单时不抢键</td></tr>
+        <tr><td><span class="tag p1">P1</span></td><td>ring 模式</td><td><code>onPointerDown</code> 同绑 stage 与 svg，冒泡触发两次</td><td>合并单一处理器</td></tr>
+        <tr><td><span class="tag p1">P1</span></td><td>创作页</td><td>长滚动底部才见试玩 / 发布；切 Tab 丢草稿；preview 返回不恢复</td><td>sticky 底栏 + <code>sessionStorage eazo:draft</code> 回填</td></tr>
+        <tr><td><span class="tag p1">P1</span></td><td>创作页文案</td><td>导入失败误用 <code>feed.loadFailed</code>（「广场加载失败」）</td><td>新增 <code>create.importFailed</code></td></tr>
+        <tr><td><span class="tag p1">P1</span></td><td>我的作品</td><td>列表项无操作；加载失败 toast 后显示空态误导「还没有作品」</td><td>加试玩 / Remix；区分 error / empty</td></tr>
+        <tr><td><span class="tag p2">P2</span></td><td>社区点赞</td><td>每次点赞都 toast 过吵</td><td>图标状态 + 计数 + 10ms 震动；仅失败 toast</td></tr>
+        <tr><td><span class="tag p2">P2</span></td><td>游玩结算</td><td>「分享到广场」实际只 <code>navigator.share</code> / toast，名实不符</td><td>改「复制成绩卡」或真落地分享</td></tr>
+        <tr><td><span class="tag p2">P2</span></td><td>底部 Tab</td><td>仅文字无图标，缺 <code>aria-current</code>；切换丢滚动位置</td><td>图标 + 文字双通道；记 / 恢复 scrollTop</td></tr>
+        <tr><td><span class="tag p2">P2</span></td><td><code>neon-pulse</code></td><td>1.1s 周期且放大 1.8 倍，过度活跃</td><td>2s / 1.4 倍；呼吸周期 ≥1.8s</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 2 ============ -->
+  <section id="s2">
+    <h2><span class="num">02</span>华为应用模式设计原则</h2>
+    <p class="sec-desc">从 HarmonyOS 设计惯例与本项目实际约束提炼，四套方向共用，是后续所有规范的判定标准。</p>
+    <div class="grid2">
+      <div class="card"><h4 style="margin-top:0">① 卡片即服务</h4><p class="small">内容以「万能卡片 / 原子化服务」组织，靠圆角、投影、1px 描边分层，不靠发光与扫描线。每张作品卡是一枚可直接点按的服务单元。</p></div>
+      <div class="card"><h4 style="margin-top:0">② 三层导航</h4><p class="small">L1 三个同级 Tab（常驻）· L2 任务页（<code>/play</code> 全屏，隐藏 Tab）· L3 覆盖层（ready / filter / toast，不占历史记录）。返回必回父页。</p></div>
+      <div class="card"><h4 style="margin-top:0">③ 双通道编码</h4><p class="small">状态不只靠颜色：图标填充 + 文字加粗 + 形状 / 下划线并用。底部 Tab 图标与文字同时编码，满足色觉障碍与读屏。</p></div>
+      <div class="card"><h4 style="margin-top:0">④ 48px 热区 / AA 对比度</h4><p class="small">触控目标默认 48px，绝对下限 44px；正文 ≥4.5:1、大字与图标 ≥3:1、焦点环 ≥3:1。8 轨窄屏热区不足时改以 Stage 内轨道为主。</p></div>
+      <div class="card"><h4 style="margin-top:0">⑤ 动效克制、功能优先</h4><p class="small">装饰动画可降级甚至关闭，功能性音符位移与判定线必须保留。同时活跃高亮 ≤2 组，任何转场 ≤500ms，动画期间按钮立即可点。</p></div>
+      <div class="card"><h4 style="margin-top:0">⑥ 状态可恢复</h4><p class="small">草稿、Tab 滚动位置、暂停 / 3-2-1 恢复、深链返回条。中断不丢用户意图（登录后续发布 / 补点赞）。</p></div>
+      <div class="card"><h4 style="margin-top:0">⑦ 反馈分层</h4><p class="small">状态变化与震动为主，toast 为辅；成功短句 2.5s，危险确认说明后果。Toast 必须挂在手机框内。</p></div>
+      <div class="card"><h4 style="margin-top:0">⑧ 语义 Token 换肤</h4><p class="small">一次只启用一套方向 Token；保留 <code>--neon-*</code> 旧名做兼容映射，避免大范围改类名。游玩页可单独保留深色舞台。</p></div>
+    </div>
+    <div class="note warn"><b>游玩页的特例：</b>它是唯一允许与全站明度不同的区域。A / D 明亮方向下，游玩页仍应保留深色舞台以维持「演出」沉浸感，同时 HUD 需切到高对比浅字 + 描边以满足强光 / 投影可读性。</div>
+  </section>
+
+  <!-- ============ 3 ============ -->
+  <section id="s3">
+    <h2><span class="num">03</span>四套视觉方向</h2>
+    <p class="sec-desc">视觉设计专家产出。每套含精确 HEX Token、字体、圆角 / 材质、组件规范、音游结合亮点与诚实取舍。配套提案网页已按此实现可交互 mockup。</p>
+
+    <div class="dir" id="s3a">
+      <div class="head"><div class="badge" style="background:linear-gradient(135deg,#0A59F7,#7B4DFF)">A</div><div><h3>HarmonyOS 明亮卡片风 <span class="tag rec">推荐</span></h3><div class="one">通透的鸿蒙服务卡片终端 —— 明亮、亲和、有秩序感</div></div></div>
+      <div class="body">
+        <p class="small"><b>适用</b>：以社区浏览 / 创作为主、面向大众、希望在华为应用市场里看起来「正宗鸿蒙」、白天强光使用多。</p>
+        <div class="tokens">
+          <div class="tok"><div class="sw" style="background:#F5F7FB"></div><div class="info"><b>背景</b><span>#F5F7FB</span></div></div>
+          <div class="tok"><div class="sw" style="background:#0A59F7"></div><div class="info"><b>主色 华为蓝</b><span>#0A59F7</span></div></div>
+          <div class="tok"><div class="sw" style="background:#7B4DFF"></div><div class="info"><b>强调 紫</b><span>#7B4DFF</span></div></div>
+          <div class="tok"><div class="sw" style="background:#182231"></div><div class="info"><b>文字主</b><span>#182231</span></div></div>
+          <div class="tok"><div class="sw" style="background:#6B7688"></div><div class="info"><b>文字次</b><span>#6B7688</span></div></div>
+          <div class="tok"><div class="sw" style="background:#F5336B"></div><div class="info"><b>点赞态</b><span>#F5336B</span></div></div>
+        </div>
+        <p><b>规范：</b>卡片 24–28px、按钮 / chip 胶囊、输入框 16–20px；阴影 <code>0 8px 30px rgba(10,89,247,.08), 0 2px 8px rgba(24,34,49,.06)</code>；顶栏半透明白 blur(16px)。字体 HarmonyOS Sans，大标题 34–38px/700，作品标题 26–30px/700，正文 14px，数据 24–28px/600 tabular-nums。动效克制 240–320ms，<code>cubic-bezier(.2,.8,.2,1)</code>。</p>
+        <p><b>组件：</b>底部 Tab 浅色磨砂白 + 蓝紫渐变胶囊选中态；作品卡白底、封面降饱和、波形改蓝紫单色无发光；右侧白色圆角方钮线性图标，点赞激活 <code>#F5336B</code>；主按钮蓝紫渐变胶囊白字高 48px；chip 浅灰 <code>#EEF2FA</code>。</p>
+        <p><b>音游结合：</b>① 波形做成可点按的鸿蒙「音乐服务卡片」；② COMBO 每达 50，HUD 卡片蓝紫描边脉冲一次，把爽点做成系统级反馈。</p>
+        <p><span class="pill">亲和系统感</span><span class="pill">万能卡片 + 轻投影</span><span class="pill">克制 240–320ms</span></p>
+        <div class="note warn" style="margin-bottom:0"><b>取舍：</b>浅色削弱「午夜」沉浸氛围，全屏游玩页需另保留深色舞台；对习惯原霓虹的重度用户品牌识别变化大，需过渡说明。</div>
+      </div>
+    </div>
+
+    <div class="dir" id="s3b">
+      <div class="head"><div class="badge" style="background:linear-gradient(135deg,#E60012,#FF4D5E)">B</div><div><h3>华为音乐深色沉浸风 <span class="tag rec">推荐</span></h3><div class="one">华为音乐播放器 —— 深黑沉浸、红色心跳、黑胶唱片质感</div></div></div>
+      <div class="body">
+        <p class="small"><b>适用</b>：音乐 / 节奏游戏核心场景，强调氛围与「正在播放」仪式感；保留深色调性但换掉廉价的青粉霓虹。<b>同为深色系，迁移成本最低。</b></p>
+        <div class="tokens">
+          <div class="tok"><div class="sw" style="background:#0C0C0E"></div><div class="info"><b>背景</b><span>#0C0C0E</span></div></div>
+          <div class="tok"><div class="sw" style="background:#E60012"></div><div class="info"><b>主色 华为红</b><span>#E60012</span></div></div>
+          <div class="tok"><div class="sw" style="background:#FFC940"></div><div class="info"><b>强调 暖金</b><span>#FFC940</span></div></div>
+          <div class="tok"><div class="sw" style="background:#FFFFFF"></div><div class="info"><b>文字主</b><span>#FFFFFF</span></div></div>
+          <div class="tok"><div class="sw" style="background:#A0A0A8"></div><div class="info"><b>文字次</b><span>#A0A0A8</span></div></div>
+          <div class="tok"><div class="sw" style="background:#3DD598"></div><div class="info"><b>成功</b><span>#3DD598</span></div></div>
+        </div>
+        <p><b>规范：</b>卡片 20–24px；阴影 <code>0 20px 60px rgba(0,0,0,.6), 0 0 40px rgba(230,0,18,.18)</code>；黑胶同心圆纹理 <code>repeating-radial-gradient</code> + 顶部红色氛围光晕；卡片半透黑 <code>rgba(255,255,255,.06)</code>。数字用等宽 DIN 感，作品标题 30px/700，数据 28–34px/700 tabular-nums。动效中等偏活泼 260–340ms，唱片 12s/圈。</p>
+        <p><b>组件：</b>底部 Tab 半透黑、选中态红点 + 红字（不用整块渐变）；作品卡叠黑胶圆盘缓慢旋转、波形品牌红带律动脉冲、播放钮红色实心、点赞红实心爱心；主按钮华为红渐变胶囊；chip 深灰 <code>#2A2A2E</code>。</p>
+        <p><b>音游结合：</b>① 黑胶播放封面（封面叠同心圆、中心 seed 渐变标签、旋转，复用 <code>coverStyle</code>）；② 红色判定光圈扩散 + 暖金 COMBO，把「霓虹青粉」整体替换为「红金演出灯」。</p>
+        <p><span class="pill">氛围最燃</span><span class="pill">黑胶 + 氛围光晕</span><span class="pill">律动 260–340ms</span></p>
+        <div class="note warn" style="margin-bottom:0"><b>取舍：</b>与原青粉霓虹差异最大，可能显得像通用音乐 App；深底小字对比度需严控；红色用在游玩判定需评估与「miss 红」语义冲突（建议 miss 改中性灰）。</div>
+      </div>
+    </div>
+
+    <div class="dir" id="s3c">
+      <div class="head"><div class="badge" style="background:linear-gradient(135deg,#6C7BE0,#9A7BFF)">C</div><div><h3>鸿蒙高级灰克制风</h3><div class="one">专业音频工作站 —— 高级灰 + 蓝紫点缀，克制、精确、信息密度高</div></div></div>
+      <div class="body">
+        <p class="small"><b>适用</b>：质感升级与专业感；重度用户 / 创作者工具向；希望 BPM / 难度 / 评级等数据更清晰可读。</p>
+        <div class="tokens">
+          <div class="tok"><div class="sw" style="background:#17181C"></div><div class="info"><b>背景</b><span>#17181C</span></div></div>
+          <div class="tok"><div class="sw" style="background:#7C6FF0"></div><div class="info"><b>主色 低饱和蓝紫</b><span>#7C6FF0</span></div></div>
+          <div class="tok"><div class="sw" style="background:#9AA7FF"></div><div class="info"><b>强调</b><span>#9AA7FF</span></div></div>
+          <div class="tok"><div class="sw" style="background:#E8EAED"></div><div class="info"><b>文字主</b><span>#E8EAED</span></div></div>
+          <div class="tok"><div class="sw" style="background:#9AA0A6"></div><div class="info"><b>文字次</b><span>#9AA0A6</span></div></div>
+          <div class="tok"><div class="sw" style="background:#8E8CFF"></div><div class="info"><b>点赞态</b><span>#8E8CFF</span></div></div>
+        </div>
+        <p><b>规范：</b>卡片 12–18px（更克制）、按钮 999px 或小圆角 10px；阴影 <code>0 4px 16px rgba(0,0,0,.30)</code> 极浅；纯哑光实色 + 1px 描边、无 backdrop-filter、细线分隔。大标题 30px/600、作品标题 22px/600、正文 13px，整体字号略小行高更紧。动效最克制 180–240ms，判定仅 200ms 位移 + 透明度。</p>
+        <p><b>组件：</b>底部 Tab 深灰实底、选中态主色小圆点 + 主色文字无渐变块；作品卡紧凑深灰、封面缩略小比例、波形改蓝紫单色带刻度（频谱条感）、三钮线性图标去光晕；主按钮蓝紫实色胶囊；chip 深灰实底 + 细边框。</p>
+        <p><b>音游结合：</b>① 专业调音台 HUD（lane 哑光推子、低饱和蓝紫音符，像 DAW 时间线）；② 数据化波形频谱（带数值刻度，BPM / 难度 / 评级一目了然，适合「挑歌」而非「刷短视频」）。</p>
+        <p><span class="pill">专业克制</span><span class="pill">哑光 + 细描边</span><span class="pill">最克制 180–240ms</span></p>
+        <div class="note warn" style="margin-bottom:0"><b>取舍：</b>过度克制可能削弱音游兴奋感与年轻感，需靠音乐本身与节拍动效补爽感；以「炫酷霓虹」为卖点的社区可能显得冷。</div>
+      </div>
+    </div>
+
+    <div class="dir" id="s3d">
+      <div class="head"><div class="badge" style="background:linear-gradient(135deg,#2B5A9E,#4A90D9)">D</div><div><h3>明亮简洁商务风</h3><div class="one">干净、低饱和、强可读 —— 把产品当内容工具做</div></div></div>
+      <div class="body">
+        <p class="small"><b>适用</b>：向合作方 / 内部演示；强调内容可读性、无障碍与白天使用；作为「最保守」对照方案。</p>
+        <div class="tokens">
+          <div class="tok"><div class="sw" style="background:#F7F8FA"></div><div class="info"><b>背景</b><span>#F7F8FA</span></div></div>
+          <div class="tok"><div class="sw" style="background:#2B5A9E"></div><div class="info"><b>主色 沉稳深蓝</b><span>#2B5A9E</span></div></div>
+          <div class="tok"><div class="sw" style="background:#4A90D9"></div><div class="info"><b>强调</b><span>#4A90D9</span></div></div>
+          <div class="tok"><div class="sw" style="background:#1F2937"></div><div class="info"><b>文字主</b><span>#1F2937</span></div></div>
+          <div class="tok"><div class="sw" style="background:#64748B"></div><div class="info"><b>文字次</b><span>#64748B</span></div></div>
+          <div class="tok"><div class="sw" style="background:#16A34A"></div><div class="info"><b>成功</b><span>#16A34A</span></div></div>
+        </div>
+        <p><b>规范：</b>卡片 8–14px、按钮 8px 或胶囊、输入框 8px；阴影 <code>0 1px 3px rgba(0,0,0,.06), 0 4px 12px rgba(15,23,42,.04)</code> 极轻；纯扁平实色、无毛玻璃无纹理。大标题 28px/600、作品标题 20px/600、正文 14px/1.65。动效极克制 150–200ms，仅必要状态过渡。</p>
+        <p><b>组件：</b>底部 Tab 白底细分隔线、选中态深蓝文字 + 顶部 2px 深蓝指示条；作品卡三段式排版（标题 / 作者·BPM·难度 / 标签）、波形轻量装饰细条、右侧文字 + 图标扁平按钮；主按钮深蓝实色胶囊；chip 浅灰 <code>#EEF2F7</code>。</p>
+        <p><b>音游结合：</b>① 内容优先作品流（去光污染，边浏览边挑歌）；② 高可读 HUD（大号等宽数字、判定深蓝实心白描边，会议室投影 / 白天户外清晰）。</p>
+        <p><span class="pill">保守对照</span><span class="pill">扁平实色</span><span class="pill">极克制 150–200ms</span></p>
+        <div class="note warn" style="margin-bottom:0"><b>取舍：</b>最不像「音乐产品」，氛围感与年轻感最弱；若目标是炫酷社区偏平淡，通常作为对照而非首选。</div>
+      </div>
+    </div>
+
+    <h3 id="s3e">3.5 横向对比与推荐</h3>
+    <table>
+      <tr><th>维度</th><th>A 明亮卡片</th><th>B 深色沉浸</th><th>C 高级灰</th><th>D 商务简洁</th></tr>
+      <tr><td><b>明度</b></td><td>亮</td><td>暗</td><td>暗</td><td>亮</td></tr>
+      <tr><td><b>主色</b></td><td>华为蓝 → 紫</td><td>华为红 + 暖金</td><td>低饱和蓝紫</td><td>沉稳深蓝</td></tr>
+      <tr><td><b>信息密度</b></td><td>中（松）</td><td>中（沉浸）</td><td>高（紧）</td><td>中</td></tr>
+      <tr><td><b>材质</b></td><td>万能卡片 + 轻投影</td><td>黑胶 + 氛围光晕</td><td>哑光 + 细描边</td><td>扁平实色</td></tr>
+      <tr><td><b>圆角</b></td><td>24–28px</td><td>20–24px</td><td>12–18px</td><td>8–14px</td></tr>
+      <tr><td><b>动效</b></td><td>克制 240–320ms</td><td>律动 260–340ms</td><td>最克制 180–240ms</td><td>极克制 150–200ms</td></tr>
+      <tr><td><b>氛围</b></td><td>亲和系统感</td><td>燃 / 仪式感</td><td>专业冷静</td><td>效率中性</td></tr>
+      <tr><td><b>游玩舞台处理</b></td><td>单独保留深色舞台</td><td>黑胶 + 红判定光圈</td><td>DAW 调音台 HUD</td><td>深色舞台降级 + 高对比</td></tr>
+      <tr><td><b>迁移成本</b></td><td>中（明度反转）</td><td><span class="tag ok">最低（同深色系）</span></td><td>中</td><td>中（明度反转）</td></tr>
+    </table>
+    <div class="note"><b>推荐排序 A ≈ B &gt; C &gt; D。</b> A 最贴合「按华为应用模式优化」的字面诉求（一眼鸿蒙原生），B 最贴合音乐游戏氛围且改动最小；二者并列第一梯队，取决于更看重「正宗鸿蒙外观」还是「氛围 + 最小改动」。C 作为「高级感」备选；D 留作对照。四套均已在提案网页中提供可切换的真实页面 mockup。</div>
+  </section>
+
+  <!-- ============ 4 ============ -->
+  <section id="s4">
+    <h2><span class="num">04</span>信息架构与交互规范</h2>
+    <p class="sec-desc">体验设计专家产出。数值可直接编码，不重定义美学。</p>
+
+    <h3 id="s4a">4.1 导航范式</h3>
+    <div class="card">
+      <p><b>三层结构：</b>L1 三个同级 Tab 社区 <code>/</code>（默认首屏）· 创作 <code>/create</code> · 我的 <code>/me</code>，常驻底部；L2 任务页 <code>/play/[id]</code> 全屏沉浸（隐藏 Tab）与 <code>/play/preview?...</code> 临时子页；L3 覆盖层 ready / loading / result / filter / search / toast，不占历史记录。现 <code>app-shell.tsx</code> 的 <code>!isPlay</code> 范式正确，保持。</p>
+      <p><b>底部 Tab：</b>高 56–64px（现 60px 合规），距底 <code>max(10px, env(safe-area-inset-bottom))</code>，三段等宽每格 ≥48px；选中态填充色 + 加粗 + 图标填充，未选中中性色；图标 + 文字双通道；补 <code>aria-current="page"</code>；切走前记 <code>scrollTop</code> 回来恢复，不重置筛选。</p>
+      <h4>路由父子关系与返回语义</h4>
+      <div class="flow">社区(/) ──播放──> /play/[id] ──结算──> [再玩 | 分享 | 退出→社区]
+   └──Remix──> /create?remix=id（返回社区，带"来自 Remix"提示）
+创作(/create) ──试玩──> /play/preview?... ──发布/退出──> /create（草稿恢复）
+我的(/me) ──作品项──> /play/[id] 或 Remix</div>
+      <ul class="small">
+        <li><b>ready</b>：弹「退出演出？」确认后回父页。</li>
+        <li><b>playing</b>：第一次返回 → <b>暂停</b>（冻结音频与计时，遮罩「演出已暂停 · 继续 / 重开 / 退出」）；第二次返回才走退出确认。现 <code>exitGame()</code> 无确认，属高风险。</li>
+        <li><b>finished</b>：返回 = 关闭结算回父页，不重复记分。</li>
+        <li><b>preview</b>：返回 / 发布回 <code>/create</code> 且恢复 prompt / 标题 / 三步选择；用 <code>sessionStorage eazo:draft</code> 在 mount 回填。</li>
+        <li><b>中断恢复</b>：监听 <code>visibilitychange</code> / <code>pagehide</code> 自动暂停；回前台显示「继续演出（3-2-1 倒数）」而非续播；AudioContext suspended 时 <code>songTime()</code> 暂停推进。</li>
+        <li><b>原子化服务入口</b>：深链 <code>/play/[id]</code>、<code>/create?remix=id</code>、<code>/create?prompt=...</code> 直接进 L2，顶部给「来自 Eazo 卡片」返回条；无效 id → 回社区 + toast「作品已下架」，而非空白 404。</li>
+      </ul>
+    </div>
+
+    <h3 id="s4b">4.2 四页信息层级</h3>
+    <p class="small">通用：安全区 <code>--eazo-safe-area-top: max(56px,...)</code>、<code>--eazo-safe-area-bottom: max(34px,...)</code>；底部 Tab 占位 86px + safe；P0 必须首屏 0 滚动可见。</p>
+    <table>
+      <tr><th style="width:110px">页面</th><th style="width:33%">P0 / P1 / P2</th><th>动线</th><th>关键线框与改法</th></tr>
+      <tr><td><b>社区广场</b></td><td><b>P0</b> 封面 + 标题 + 模式标签 + 右侧 ♥/▶/✦<br><b>P1</b> 顶栏（排序/搜索/筛选）+ 结果数<br><b>P2</b> 波形、标签、作者/BPM/难度、键位提示</td><td>顶部工具 → 封面视觉中心 → 左下标题/标签 → 右下操作栏 → 上滑下一首</td><td>卡片顶部留白 ≥72px（现 <code>p-[72px_74px_102px_20px]</code> 合理）；操作栏距右 12px / 距底 104px，52×52 达标；右侧 reserve 74px 防标题被压。chip 12px 字 / 36px 高、触发器 44px、搜索 44×44；横滚 chip 两端渐隐；筛选展开限高 132px，关闭 200ms 回收；结果数提到「筛选中 · 12」角标 <code>aria-live="polite"</code>；点赞图标状态 + 计数 + 10ms 震动，仅失败 toast。</td></tr>
+      <tr><td><b>创作工作台</b></td><td><b>P0</b> prompt 输入 + 生成/导入 + 进度<br><b>P1</b> 谱面预览 + 三步模板<br><b>P2</b> 标题、试玩/发布</td><td>写氛围 → 点亮生成 → 看进度 → 看谱面与模板 → 起名 → 试玩/发布</td><td>单列纵向滚动，卡片 24–28px；三步做「1 模式 → 2 轨道数（仅 lane）→ 3 粒子形态」stepper：28px 序号圆点 + 12px 标题，切模式后 <code>aria-live</code> 播报「已切换为 6 轨，键位 S D F J K L」；模板 chip ≥36px；生成完成后 sticky 底栏（距底 12px + safe，高 56px，双 44px 按钮），未生成时发布 disabled +「先生成歌曲」；标题右侧 <code>n/40</code>；导入失败新增 <code>create.importFailed</code>；进度标明「模拟生成」或接真实阶段；切 Tab 有 pending 草稿弹「草稿尚未发布，保留到本地？」；发布未登录改半屏面板「登录后发布到广场」+ 登录/稍后。</td></tr>
+      <tr><td><b>我的作品</b></td><td><b>P0</b> 登录态 / 作品列表<br><b>P1</b> 标题 + 来源标签 + BPM/难度 + 赞/游玩数<br><b>P2</b> 页头说明</td><td>登录 → 浏览列表 → 试玩 / Remix</td><td>列表项加「试玩」44×44 + Remix（更多菜单）；行容器改 <code>div</code> + 独立 button 避免嵌套；未登录态保留页头 + 登录卡片，登录后原地加载不整页跳动；区分 error / empty，error 显示重试按钮。</td></tr>
+      <tr><td><b>节奏游玩页</b></td><td><b>P0</b> 判定区（音符 + 判定线/环）+ 模板提示<br><b>P1</b> HUD 分数/连击、键位提示<br><b>P2</b> 退出/重开/结算</td><td>loading → ready（模板卡 + 开始演出）→ starting 260ms 淡出 → playing（判定反馈）→ finished（评级 → 三指标 → 再玩/分享/退出）</td><td>HUD top 14px+safe；操作行 top safe+78px；Stage top safe+124px；底部 lane 留 136px（键位垫 76px），trackless/ring 留 24px。退出/重开/结算 44×44 间距 ≥8px；点退出进暂停确认，点旗进「提前结算？当前成绩将记录」确认；8 轨底垫在 360px 屏约 36px → ≤6 轨用底垫，8 轨以 Stage 内轨道按钮为主 + 底部键位图例；ring 合并单一 <code>onPointerDown</code>；trackless 中心多解保留「最早音符优先」+ 96px 判定圈加方向扇区描边；结算「分享到广场」改「复制成绩卡」或真落地分享；键盘监听一次注册 + 最新 ref，焦点在表单时不抢键。</td></tr>
+    </table>
+
+    <h3 id="s4c">4.3 关键交互流程</h3>
+    <div class="card">
+      <h4 style="margin-top:0">A. 创作发布（含登录）</h4>
+      <div class="flow">[创作 Tab] → 输入/默认 prompt → 点亮生成 ──0→100%──> 完成 toast
+   ├ 导入 → 解码 → 检测 BPM → toast「检测到 xx BPM」
+   └ 失败 → 行内错误 + 重试
+→ 谱面预览 + 三步模板 → 标题(计数) → 试玩(可选) → 发布
+   ├ 未登录 → 半屏面板 → 登录 → 自动续发布
+   ├ 无标题 → toast + 聚焦标题框
+   └ 成功 → toast + 跳社区 + 清草稿；社区重置筛选并定位新作品</div>
+      <p class="small"><b>反馈时机：</b>点击 0ms 按下态（scale .96 / 100ms）；进度每 320ms；完成 240ms 灯管收束 + 10ms 震动 + toast 2.5s；发布中 spinner + 防重复提交；跳转 200ms 淡入。</p>
+      <h4>B. 点赞 / 播放 / Remix</h4>
+      <div class="flow">点赞：点♥ → 0ms 填充+计数±1（乐观）→ 成功仅震动 / 失败回滚+toast+重试
+播放：点▶ → 0ms 按下态 → /play/id → loading → ready
+Remix：点✦ → /create?remix=id → 顶部「Remix：原名 · BPM」条 → prompt 预填
+未登录点赞：半屏「登录后喜欢作品」→ 登录 → 自动补执行本次点赞（现直接拉起登录且丢失意图）</div>
+      <div class="note danger"><b>高风险：</b>Remix 预填长文本可能被直接发布 → 标题默认前缀「Remix · 」并提示署名原作者。</div>
+      <h4>C. 游玩 准备 → 判定 → 结算</h4>
+      <div class="flow">loading(合成/解码文案) → ready(模板卡+开始+键位) → 点击开始/热键
+→ starting 260ms 遮罩淡出 → playing
+→ 音符进 ±200ms 判定窗：|Δ|≤55 PERFECT / ≤120 GREAT / ≤200 GOOD / >200 MISS
+   命中：判定字 280ms 上浮淡出 + 10–15ms 震动 + 连击+1
+   MISS：连击清零 + 音符 12% 透明，无震动（避免惩罚性体感）
+→ 曲终/点旗 → finished：评级章 400ms 弹入 → 三指标 → 再玩/分享/退出</div>
+      <p class="small"><b>易错点：</b>ready 遮罩上 Stage pointerdown 与按钮都触发 startGame → 遮罩期间禁用 Stage 输入；长按提前松 MISS、末尾 40ms 内松手算完成；后台切换立即暂停 + 3-2-1 恢复；判定字放 Stage 58% 且 280ms 消失，不遮 86% 判定线。</p>
+    </div>
+
+    <h3 id="s4d">4.4 无障碍与触控</h3>
+    <table>
+      <tr><th>元素</th><th>现状</th><th>要求</th></tr>
+      <tr><td>底部 Tab</td><td>60px</td><td>保持 ≥48</td></tr>
+      <tr><td>作品卡 ♥/▶/✦</td><td>52×52</td><td>保持</td></tr>
+      <tr><td>社区搜索</td><td>30×30</td><td>→ 44×44</td></tr>
+      <tr><td>筛选/排序 chip</td><td>~20–26px</td><td>→ 36px 高，触发器 44px</td></tr>
+      <tr><td>游玩退出/重开/结算</td><td>40×40</td><td>→ 44×44</td></tr>
+      <tr><td>8 轨底垫（360px 屏）</td><td>~36px</td><td>≥44，否则改 Stage 内轨道</td></tr>
+      <tr><td>小图标 / toast 关闭</td><td>小命中</td><td>≥44×44（视觉可小）</td></tr>
+    </table>
+    <div class="grid2">
+      <div class="card"><h4 style="margin-top:0">对比度与读屏</h4><p class="small">正文 ≥4.5:1、大字/图标 ≥3:1、焦点环 ≥3:1；<code>text-white/25</code> 与 <code>white/30</code> 改 <code>--neon-muted</code> 或 ≥60% 白。Tab 顺序：顶栏 → 筛选 → 卡片操作 → 底部导航；卡片 <code>&lt;article aria-label="作品：{title}，作者 {artist}，{bpm} BPM，难度 {difficulty}"&gt;</code>；播/赞/Remix 明确 <code>aria-label</code>；点赞 / chip <code>aria-pressed</code>；面板 <code>aria-expanded</code>/<code>aria-controls</code>；Toast <code>role="status" aria-live="polite"</code>，错误 <code>role="alert"</code>；进度补 <code>role="progressbar"</code> + <code>aria-valuenow</code>。读屏不逐音符播报，只播阶段变化、判定汇总、结算。</p></div>
+      <div class="card"><h4 style="margin-top:0">热键与多点触控</h4><p class="small">4 轨 D/F/J/K，6 轨 +S/L，8 轨 +A/<code>;</code>；<code>;</code> 在 AZERTY 不直观 → 准备页给可视键位图或改数字键 1–8；trackless 任意 D/F/J/K 取最早音符；ring 四象限 D/F/J/K（12 扇区按 30° 归 4 象限，准备页明示「同象限共用一个键/指」）。lane 每轨独立 <code>pointerId</code> 支持多指和弦；trackless 单指即可；无障碍降级提供「简化模式」——单指依次点中央大按钮触发最近音符，成绩标注「简化模式」不入榜。</p></div>
+    </div>
+    <div class="note warn"><b>prefers-reduced-motion 关键权衡：</b>关闭品牌呼吸、扫描线、波形跳动、灯管流光、卡片浮现、toast 弹入；<b>保留音符位移与判定线</b>（功能性信息，禁用即无法游玩），但去 glow/blur、用实色 + 形状区分。<code>globals.css:309-317</code> 现一刀切改为按 class 白名单降级（如 <code>.neon-decorative</code>），Stage 内元素不套用。全屏闪烁 ≤3Hz、亮度变化 ≤20%；B 方向黑胶旋转降级为静态唱片。</div>
+
+    <h3 id="s4e">4.5 动效与状态反馈</h3>
+    <div class="grid2">
+      <div class="card"><h4 style="margin-top:0">动效分级（四方向统一上限）</h4>
+        <table style="margin-bottom:0">
+          <tr><th>层级</th><th>时长</th><th>缓动</th><th>用途</th></tr>
+          <tr><td>微反馈</td><td>100–160ms</td><td>ease-out</td><td>按下态、chip、点赞</td></tr>
+          <tr><td>状态切换</td><td>200–240ms</td><td><code>cubic-bezier(.2,0,0,1)</code></td><td>Tab、面板、toast</td></tr>
+          <tr><td>页面/遮罩</td><td>260–320ms</td><td><code>cubic-bezier(.22,1,.36,1)</code></td><td>ready 淡出、结算弹入</td></tr>
+          <tr><td>庆祝</td><td>400–500ms</td><td><code>cubic-bezier(.34,1.4,.64,1)</code></td><td>评级章、发布成功</td></tr>
+        </table>
+        <p class="small" style="margin:12px 0 0">同时活跃高亮/发光 ≤2 组；呼吸周期 ≥1.8s（<code>neon-pulse</code> 改 2s / 1.4 倍）；playing 阶段舞台只保留音符运动 + 判定字；<code>backdrop-filter: blur(22–24px)</code> 同时最多 2 层，低端机降级纯色半透明 + 1px 描边；任何转场 ≤500ms，动画期间按钮立即可点。</p>
+      </div>
+      <div class="card"><h4 style="margin-top:0">状态与反馈文案</h4>
+        <table style="margin-bottom:0">
+          <tr><th>状态</th><th>文案 / 行为</th></tr>
+          <tr><td>加载</td><td>具体动作「正在合成霓虹音轨…」；原内容区骨架；≥300ms 才显示，可取消</td></tr>
+          <tr><td>空-无作品</td><td>「广场还很安静 → 点亮第一首歌」；居中标题 18px + 说明 13px + CTA 44px，必须有 CTA</td></tr>
+          <tr><td>空-筛选无结果</td><td>「没有匹配的作品 → 重置筛选」；顶栏保留，重置按钮 44px</td></tr>
+          <tr><td>错误-网络</td><td>「广场加载失败 → 重试」；行内重试优先，自动重试 1 次再提示</td></tr>
+          <tr><td>错误-表单</td><td>「先起个名字再发布」；toast + 输入框红边 + 聚焦，不阻断其他操作</td></tr>
+          <tr><td>成功</td><td>短句 2.5s「作品已发布到广场」；点赞/切换类改震动不用 toast</td></tr>
+          <tr><td>危险确认</td><td>说明后果「退出后本次成绩不会保存」；居中对话框，主按钮危险色，Esc / 点遮罩可取消</td></tr>
+        </table>
+        <p class="small" style="margin:12px 0 0">Toast 必须挂手机框内：AppShell 内 <code>&lt;Toaster position="top-center" offset={120} /&gt;</code>，游玩页 <code>bottom-center offset={60}</code>。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 5 ============ -->
+  <section id="s5">
+    <h2><span class="num">05</span>设计 Token 与组件规范</h2>
+    <p class="sec-desc">把四套方向落成一层统一语义 Token；组件只消费语义名，切换 <code>data-theme</code> 即换肤。</p>
+    <div class="card">
+      <h3 style="margin-top:0">5.1 Token 分层与兼容映射</h3>
+      <p>建议在 <code>globals.css</code> 的 <code>@theme inline</code> 之下新增一层语义变量，<b>保留现有 <code>--neon-*</code> 名作为兼容别名</b>，使 <code>track-card.tsx</code>、<code>studio.tsx</code> 等已大量使用 <code>var(--neon-cyan)</code> 的文件无需改类名。</p>
+      <pre><code>/* 语义层：一次只启用一套方向 */
+[data-theme="a"] { /* A 明亮卡片 */
+  --bg:#F5F7FB; --surface:#FFFFFF; --card:#FFFFFF;
+  --primary:#0A59F7; --accent:#7B4DFF;
+  --grad:linear-gradient(135deg,#0A59F7,#7B4DFF);
+  --ink:#182231; --muted:#6B7688; --line:#E6EBF4;
+  --success:#00B42A; --like:#F5336B;
+  --r-card:26px; --r-btn:999px; --r-input:18px;
+  --shadow:0 8px 30px rgba(10,89,247,.08),0 2px 8px rgba(24,34,49,.06);
+}
+/* 兼容层：旧代码无感迁移 */
+:root {
+  --neon-bg:var(--bg); --neon-ink:var(--ink); --neon-muted:var(--muted);
+  --neon-cyan:var(--primary); --neon-pink:var(--accent);
+  --neon-yellow:var(--success); --neon-line:var(--line);
+  --neon-panel:var(--surface);
+}</code></pre>
+      <p class="small">四方向均需给出浅/深适配值（已在 §3 各方向标注）；游玩页可用 <code>[data-stage="play"]</code> 单独覆盖为深色舞台。shadcn 的 oklch token 保持不动，避免影响 <code>src/components/ui/*</code> 基础组件。</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">5.2 组件规范摘要</h3>
+      <table>
+        <tr><th>组件</th><th>规格（四方向共用骨架，视觉按方向 token）</th></tr>
+        <tr><td>底部 Tab</td><td>56–64px 高，三段等宽，每格 ≥48px；图标 + 文字双通道；<code>aria-current</code>；选中态按方向（A 蓝紫渐变胶囊 / B 红点+红字 / C 主色小圆点 / D 顶部 2px 指示条）</td></tr>
+        <tr><td>作品卡片</td><td>顶部留白 ≥72px，右侧 reserve 74px；操作栏 52×52 / 距右 12px / 距底 104px；波形 28 根；<code>figcaption</code> 或 <code>article aria-label</code></td></tr>
+        <tr><td>主按钮</td><td>高 44–48px，胶囊或小圆角，白字 13–14px/600；disabled 用低饱和实色；按下态 scale .96 / 100ms</td></tr>
+        <tr><td>标签 chip</td><td>≥36px 高 / 12px 字；选中态用方向主色；<code>aria-pressed</code>；横滚两端渐隐</td></tr>
+        <tr><td>输入框</td><td>圆角按方向（A 16–20 / B 20–24 / C 10 / D 8px）；<code>font-size:16px</code> 防 iOS 聚焦缩放（现有 media query 保持）；标题计数 <code>n/40</code></td></tr>
+        <tr><td>游玩 HUD</td><td>SCORE 28px / COMBO 34px（方向 C 略小）；tabular-nums；判定字 280ms 上浮淡出；键位垫 ≥44px</td></tr>
+        <tr><td>Toast</td><td>挂 AppShell 内，<code>top-center offset 120</code>（游玩 <code>bottom-center offset 60</code>）；<code>role="status" aria-live="polite"</code></td></tr>
+        <tr><td>对话框</td><td>居中、主按钮危险色、Esc / 点遮罩可取消；焦点约束在框内</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 6 ============ -->
+  <section id="s6">
+    <h2><span class="num">06</span>工程落地清单</h2>
+    <p class="sec-desc">主理人汇编：把前述规范映射到真实文件路径，供方向拍板后直接排期实施。</p>
+    <table>
+      <tr><th style="width:52px">级别</th><th style="width:230px">文件</th><th>改动内容</th><th style="width:190px">验收点</th></tr>
+      <tr><td><span class="tag p0">P0</span></td><td><code>src/app/globals.css</code></td><td>新增 §5.1 语义 Token 层 + 四方向 <code>[data-theme]</code> 定义 + <code>--neon-*</code> 兼容别名；按方向重写动效关键帧强度；reduced-motion 改白名单降级，Stage 内元素不套用</td><td>切换 theme 全站换色且旧组件无破版；reduced-motion 下音符仍可游玩</td></tr>
+      <tr><td><span class="tag p0">P0</span></td><td><code>src/components/layout/app-shell.tsx</code></td><td>注入 <code>data-theme</code>；底部 Tab 补图标 + <code>aria-current</code> + ≥48px 热区 + 滚动位置记忆；桌面导航同步方向；手机框内挂 Toaster</td><td>三 Tab 切换保留各自滚动位置；toast 出现在手机框内</td></tr>
+      <tr><td><span class="tag p0">P0</span></td><td><code>src/app/layout.tsx</code></td><td>移除 / 调整全局 <code>&lt;Toaster /&gt;</code> 位置（改由 AppShell 承载）；<code>&lt;html&gt;</code> 挂默认 theme</td><td>无重复 Toaster；首屏无闪烁</td></tr>
+      <tr><td><span class="tag p1">P1</span></td><td><code>src/components/ui/*</code></td><td>button / card / chip / dialog / sheet / tabs / select / input 按方向 token 对齐圆角、阴影、聚焦环；统一 44px 最小热区</td><td>各组件在 4 方向下对比度与圆角一致；键盘焦点环可见</td></tr>
+      <tr><td><span class="tag p1">P1</span></td><td><code>src/components/community/feed-filters.tsx</code><br><code>feed-toolbar.tsx</code><br><code>feed.tsx</code></td><td>chip 12px 字 / 36px 高、搜索 44×44、横滚渐隐；筛选面板限高 132px；结果数改「筛选中 · N」角标 <code>aria-live</code>；区分 error / empty 空态</td><td>热区全部 ≥44px；筛选无结果显示重置入口</td></tr>
+      <tr><td><span class="tag p1">P1</span></td><td><code>src/components/community/track-card.tsx</code></td><td>波形改方向单色（A 蓝紫 / B 红 / C 频谱刻度 / D 细条）；三钮按方向材质；点赞改震动 + 计数，仅失败 toast；<code>white/25</code> 键位提示提对比度</td><td>4 方向卡片差异明显且文字达标 AA</td></tr>
+      <tr><td><span class="tag p1">P1</span></td><td><code>src/components/create/studio.tsx</code></td><td>三步 stepper（28px 序号 + 12px 标题 + <code>aria-live</code> 播报）；生成后 sticky 底栏；标题 <code>n/40</code>；<code>sessionStorage eazo:draft</code> 草稿；导入失败独立文案；未登录改半屏面板并续发布；进度标明「模拟生成」</td><td>切 Tab / preview 返回后草稿完整回填；发布后自动续执行</td></tr>
+      <tr><td><span class="tag p1">P1</span></td><td><code>src/components/me/my-tracks.tsx</code></td><td>列表项加试玩 44×44 + Remix；行容器改 <code>div</code> + 独立 button；区分 error（带重试）/ empty；未登录态保留页头</td><td>无 button 嵌套；加载失败不误显示空态</td></tr>
+      <tr><td><span class="tag p0">P0</span></td><td><code>src/components/rhythm/rhythm-game.tsx</code></td><td>控制钮 44×44；<code>exitGame()</code> 改暂停确认 + 二次返回；<code>visibilitychange</code>/<code>pagehide</code> 自动暂停 + 3-2-1 恢复；键盘监听一次注册 + 最新 ref，焦点在表单不抢键；ring 合并单一 <code>onPointerDown</code>；trackless 加方向扇区描边；结算「分享」改「复制成绩卡」；8 轨窄屏改 Stage 内轨道</td><td>游玩中切后台再回来有倒数恢复；无按键重复触发；退出有确认</td></tr>
+      <tr><td><span class="tag p2">P2</span></td><td><code>src/i18n/locales/zh-CN.json</code><br><code>en-US.json</code></td><td>新增 <code>create.importFailed</code>、暂停 / 草稿 / 退出确认 / 简化模式 / 深链返回条 / 状态文案；toast 走 i18n</td><td>中英文案齐全，无模板默认句</td></tr>
+      <tr><td><span class="tag p2">P2</span></td><td><code>src/components/errors/error-page-shell.tsx</code><br><code>src/app/error.tsx</code> / <code>not-found.tsx</code></td><td>错误 / 404 页按方向换肤；无效深链 id 回社区 + toast「作品已下架」</td><td>错误页与全站风格一致</td></tr>
+    </table>
+    <div class="note"><b>不改动的边界：</b><code>src/lib/game/*</code> 引擎、<code>src/lib/db/*</code>、<code>src/app/api/*</code>、模板与判定数值、i18n 结构、<code>vercel.json</code>。本期只做视觉与体验层，避免与业务迭代冲突。</div>
+  </section>
+
+  <!-- ============ 7 ============ -->
+  <section id="s7">
+    <h2><span class="num">07</span>实施阶段与验收</h2>
+    <p class="sec-desc">建议分四阶段，每阶段可独立回归与回滚。</p>
+    <div class="phase"><div class="pn">1</div><div class="pc"><h4>基础层：Token + 外壳 + 组件库 <span class="tag p0">P0</span></h4><p class="small">落地 §5 语义 Token 与兼容映射、AppShell 换肤与 Tab 规范、Toaster 归位、<code>ui/*</code> 组件对齐、reduced-motion 白名单。<br><b>验收：</b>4 方向切换全站换色无破版；旧 <code>var(--neon-*)</code> 引用全部仍生效；热区与对比度基线达标。</p></div></div>
+    <div class="phase"><div class="pn">2</div><div class="pc"><h4>内容三页：社区 / 创作 / 我的 <span class="tag p1">P1</span></h4><p class="small">按 §4.2 重排信息层级与线框，补齐 chip / 搜索 / stepper / sticky 底栏 / 草稿 / 空态与错误态。<br><b>验收：</b>§4.2 各页改法逐条可勾；创作草稿与 preview 返回恢复；点赞 / Remix 流程意图不丢失。</p></div></div>
+    <div class="phase"><div class="pn">3</div><div class="pc"><h4>游玩页与无障碍 <span class="tag p0">P0</span></h4><p class="small">暂停确认 / 后台暂停 + 3-2-1 恢复 / 键盘监听 / ring 单处理器 / 8 轨热区 / 简化模式 / HUD 按方向重做。<br><b>验收：</b>三模式（lane 4/6/8、trackless、ring）可完整游玩；reduced-motion 下音符仍可判定；读屏不逐音符播报。</p></div></div>
+    <div class="phase"><div class="pn">4</div><div class="pc"><h4>回归、文案与交付 <span class="tag p2">P2</span></h4><p class="small">i18n 双语补齐、错误页换肤、四方向视觉走查、性能复核（<code>backdrop-filter</code> 层数 ≤2、转场 ≤500ms）、移动端 360/390/430px 与桌面 1440px 断点检查。<br><b>验收：</b>§1.2 问题清单全部关闭；<code>bun run build</code> 通过；无新增 console error。</p></div></div>
+    <div class="note warn"><b>风险提示：</b>① A / D 明度反转会让 <code>track-card.tsx</code> 里大量硬编码的 <code>rgba(0,0,0,.xx)</code> 遮罩与 <code>#141510</code> 底色失效，需逐处改为语义变量；② B 方向红色与游玩判定「miss 红」语义冲突，需把 miss 改中性灰；③ 游玩页性能敏感，新增材质层不得进入逐帧渲染路径。</div>
+  </section>
+
+  <!-- ============ 8 ============ -->
+  <section id="s8">
+    <h2><span class="num">08</span>待拍板事项</h2>
+    <p class="sec-desc">第 1 项已拍板；其余为可选深化项，不影响已交付的重构。</p>
+    <div class="card tint">
+      <h3 style="margin-top:0">实施验证结论（2026-12-17）</h3>
+      <ul class="check">
+        <li class="done"><b>15 个文件全部落盘</b>：主题层 / 外壳 / 组件库 / 社区页 / 创作页 / 我的作品 / 游玩页 / i18n / 错误页，行数均显著增长（rhythm-game 1074→1803、studio 540→974、globals.css 317→402、i18n 158→242 行）。</li>
+        <li class="done"><b>静态核查通过</b>：旧霓虹 HEX（<code>#19f7ff/#ff2bd6/#efc522</code>）全库 0 残留；<code>--neon-*</code> 兼容别名完整；中英 i18n 各 210 个 key 集合完全一致；判定数值与评级阈值逐条未改。</li>
+        <li class="done"><b><code>next build</code> 通过</b>：编译 26.2s、TypeScript 检查通过、11 个静态页生成、13 条路由正常。<code>tsc --noEmit</code> 仅剩 <code>locale-sync-effect.test.tsx</code> 的 4 条既有测试类型错误（<code>bun:test</code> 缺失 + happy-dom/DOM 冲突），与本次改动无关。</li>
+        <li class="done"><b>真实渲染验证</b>：dev server 实测社区 / 创作 / 游玩三页 HTTP 200，<code>data-theme="b"</code> 生效；红色氛围光、暖金 COMBO、红色判定线、44×44 控制钮、D/F/J/K 红描边键位垫、带图标三 Tab 均按规范渲染。</li>
+      </ul>
+      <div class="note warn" style="margin-bottom:0"><b>已知遗留（非本次引入）</b>：① dev 环境下 i18n SSR 固定 en-US、客户端 mount 后切 zh-CN，会报一次 hydration mismatch（生产构建通过，静态生成语言一致）；② 本地无 PostgreSQL，社区广场显示规范的「广场加载失败 + 重试」error 态；③ 系统/浏览器物理返回键未做 <code>popstate</code> 拦截（与 Next App Router history 冲突，风险大于收益），页面内 X 按钮与 Esc 已实现「首次暂停 → 二次确认」；④ <code>bun</code> 不在本机，验证走 npm/Node 完成。</div>
+    </div>
+    <div class="card">
+      <ol>
+        <li><b>选定风格方向 <span class="tag ok">已拍板 · B</span></b>：2026-12-17 用户选定 <b>B 华为音乐深色沉浸风</b>（深黑 #0C0C0E + 华为红 #E60012 + 暖金 #FFC940，黑胶唱片质感）。B 与原霓虹同为深色系，<b>迁移成本最低</b>；游玩页天然保持深色沉浸，无需明度反转；需处理红色与「miss 红」语义冲突（miss 改中性灰）。执行规范见 §3.2，工程改动按 §6 清单落实，实施阶段见 §7。</li>
+        <li><b>游玩页是否保留深色舞台</b>：若选 A / D，需确认游玩页单独保留深色沉浸（推荐），还是全站统一明亮。</li>
+        <li><b>是否纳入「简化模式」</b>：单指依次点中央大按钮触发最近音符，成绩标注「简化模式」不入榜；属无障碍增强，会增加一点实现量。</li>
+        <li><b>8 轨窄屏策略</b>：≤6 轨保留底部键位垫，8 轨改以 Stage 内轨道按钮为主 + 底部键位图例，需确认。</li>
+        <li><b>本期边界确认</b>：不接真实 AI 生成、不做音频持久化 / 成绩榜 / 数据库改动；若需纳入应单独立期。</li>
+      </ol>
+    </div>
+    <div class="card tint">
+      <h3 style="margin-top:0">交付物索引</h3>
+      <ul class="check">
+        <li class="done">可交互风格提案网页　<code>huawei-style-proposal.html</code>　— 4 方向 × 4 屏高保真 mockup，含切换 / 聚焦 / 对比 / 采用确认</li>
+        <li class="done">全站 UI 重构设计方案　<code>huawei-ui-redesign-plan.html</code>　— 本文档</li>
+        <li class="done">源码快照　<code>eazo-project/</code>　— 从 GitHub 抓取的 108 个文件，供实施阶段直接改动</li>
+        <li class="done">B 方向真实源码重构　<code>eazo-project/</code>　— 15 个文件已改，<code>next build</code> 通过，三页真实渲染验证</li>
+      </ul>
+    </div>
+    <div class="footer">午夜霓虹 · 华为应用模式全站 UI 重构设计方案 v1.0 ｜ 由 UI 设计全栈专家团（视觉方向 / 体验规范 / 前端落地）产出，主理人汇编 ｜ 2026-12-17</div>
+  </section>
+</main>
+</div>
+<button id="topBtn" aria-label="返回顶部">↑</button>
+<script>
+(function(){
+  var links=[].slice.call(document.querySelectorAll('#tocList a'));
+  var secs=links.map(function(a){return document.querySelector(a.getAttribute('href'));}).filter(Boolean);
+  var btn=document.getElementById('topBtn');
+  function upd(){
+    var y=window.scrollY+120,cur=0;
+    secs.forEach(function(s,i){if(s && s.offsetTop<=y)cur=i;});
+    links.forEach(function(a,i){a.classList.toggle('active',i===cur);});
+    btn.classList.toggle('show',window.scrollY>500);
+  }
+  window.addEventListener('scroll',upd,{passive:true});
+  window.addEventListener('hashchange',upd);
+  upd();
+  btn.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+</body>
+</html>

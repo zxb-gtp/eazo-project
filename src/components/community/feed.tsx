@@ -96,6 +96,10 @@ export function Feed() {
         void auth.login().catch(() => undefined);
         return;
       }
+      // 点赞反馈 = 图标状态 + 计数 + 10ms 震动；仅失败时 toast。
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        navigator.vibrate(10);
+      }
       // 乐观更新只作用于原始数据源；派生视图会自动重算。
       setRawTracks((prev) =>
         prev
@@ -111,7 +115,6 @@ export function Feed() {
         setRawTracks((prev) =>
           prev ? prev.map((tr) => (tr.id === id ? { ...tr, liked, likesCount } : tr)) : prev
         );
-        toast.success(liked ? t("feed.likedToast") : t("feed.unlikedToast"));
       } catch {
         toast.error(t("feed.loadFailed"));
         void load();
@@ -132,12 +135,17 @@ export function Feed() {
 
   if (error) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-4 px-8 text-center">
-        <p className="text-sm text-[var(--neon-muted)]">{t("feed.loadFailed")}</p>
+      <div
+        className="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
+        role="alert"
+        data-el="feed-error"
+      >
+        <p className="text-sm text-[var(--muted)]">{t("feed.loadFailed")}</p>
         <button
           onClick={() => void load()}
-          className="rounded-full px-5 py-2.5 text-[13px] font-bold text-[#020207]"
-          style={{ background: "linear-gradient(135deg, var(--neon-cyan), var(--neon-pink))" }}
+          className="min-h-11 rounded-[var(--r-btn)] px-5 py-2.5 text-[13px] font-bold text-white"
+          style={{ background: "var(--grad)", boxShadow: "var(--shadow)" }}
+          data-el="feed-error-retry"
         >
           {t("common.retry")}
         </button>
@@ -148,7 +156,7 @@ export function Feed() {
   if (!rawTracks) {
     return (
       <div className="flex h-full flex-col justify-end p-[72px_20px_120px]">
-        <div className="h-[26px] w-24 rounded-full" style={{ background: "rgba(239,197,34,.35)" }} />
+        <div className="h-[26px] w-24 rounded-full" style={{ background: "var(--chip-bg)" }} />
         <div className="mt-3 h-[38px] w-3/4 rounded-xl bg-white/10" />
         <div className="mt-3 h-[16px] w-1/2 rounded-lg bg-white/5" />
       </div>
@@ -157,9 +165,20 @@ export function Feed() {
 
   if (rawTracks.length === 0) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-        <p className="text-lg font-bold text-[var(--neon-ink)]">{t("feed.emptyTitle")}</p>
-        <p className="text-sm text-[var(--neon-muted)]">{t("feed.emptyDesc")}</p>
+      <div
+        className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center"
+        data-el="feed-empty"
+      >
+        <p className="text-lg font-bold text-[var(--ink)]">{t("feed.emptyTitle")}</p>
+        <p className="text-sm text-[var(--muted)]">{t("feed.emptyDesc")}</p>
+        <button
+          onClick={() => router.push("/create")}
+          className="mt-2 min-h-11 rounded-[var(--r-btn)] px-5 py-2.5 text-[13px] font-bold text-white"
+          style={{ background: "var(--grad)" }}
+          data-el="feed-empty-cta"
+        >
+          {t("nav.create")}
+        </button>
       </div>
     );
   }
@@ -186,10 +205,11 @@ export function Feed() {
         />
         {isFiltered && (
           <span
-            className="pointer-events-none w-fit rounded-full border border-[var(--neon-line)] bg-black/45 px-2.5 py-0.5 text-[10px] text-[var(--neon-muted)] backdrop-blur-xl"
+            className="pointer-events-none flex min-h-9 w-fit items-center rounded-full border border-[rgba(230,0,18,.45)] bg-[rgba(230,0,18,.12)] px-3 text-[12px] font-semibold text-[var(--ink)] backdrop-blur-xl"
+            aria-live="polite"
             data-el="feed-result-count"
           >
-            {t("feed.resultCount", { n: visibleTracks.length })}
+            {t("feed.filterActive")} · {t("feed.resultCount", { n: visibleTracks.length })}
           </span>
         )}
       </div>
@@ -203,16 +223,16 @@ export function Feed() {
             className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center"
             data-el="feed-filter-empty"
           >
-            <p className="text-lg font-bold text-[var(--neon-ink)]">
+            <p className="text-lg font-bold text-[var(--ink)]">
               {t("feed.filterEmptyTitle")}
             </p>
-            <p className="text-sm text-[var(--neon-muted)]">
+            <p className="text-sm text-[var(--muted)]">
               {t("feed.filterEmptyDesc")}
             </p>
             <button
               onClick={resetFilters}
-              className="mt-1 rounded-full px-5 py-2.5 text-[13px] font-bold text-[#020207]"
-              style={{ background: "linear-gradient(135deg, var(--neon-cyan), var(--neon-pink))" }}
+              className="mt-1 min-h-11 rounded-[var(--r-btn)] px-5 py-2.5 text-[13px] font-bold text-white"
+              style={{ background: "var(--grad)" }}
               data-el="feed-filter-empty-reset"
             >
               {t("feed.reset")}

@@ -11,9 +11,8 @@ export interface FeedToolbarProps {
   onKeywordChange: (kw: string) => void;
 }
 
-const NEON_GRADIENT = "linear-gradient(135deg, var(--neon-cyan), var(--neon-pink))";
-const BRAND_GLOW =
-  "0 0 22px var(--neon-yellow), 0 0 42px var(--neon-pink)";
+const BRAND_GRADIENT = "var(--grad)";
+const BRAND_GLOW = "0 0 22px rgba(230,0,18,.75), 0 0 42px rgba(255,201,64,.28)";
 
 function SearchIcon() {
   return (
@@ -84,12 +83,12 @@ export function FeedToolbar({
   return (
     <div className="pointer-events-auto flex flex-col gap-2" data-el="feed-toolbar">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 text-[13px] font-extrabold uppercase tracking-[0.08em] text-[var(--neon-ink)] neon-glow-cyan">
+        <div className="flex items-center gap-2.5 text-[13px] font-extrabold uppercase tracking-[0.08em] text-[var(--ink)] neon-glow-cyan">
           <span
-            className="h-3 w-3 rounded-full bg-[var(--neon-yellow)]"
+            className="neon-decorative h-3 w-3 rounded-full bg-[var(--primary)]"
             style={{
               boxShadow: BRAND_GLOW,
-              animation: "neon-pulse 1.1s ease-in-out infinite",
+              animation: "neon-pulse 2s ease-in-out infinite",
             }}
           />
           午夜霓虹
@@ -97,7 +96,7 @@ export function FeedToolbar({
 
         <div className="flex items-center gap-1.5">
           <div
-            className="flex items-center gap-0.5 rounded-full border border-[var(--neon-line)] bg-black/45 p-[3px] backdrop-blur-xl"
+            className="flex min-h-11 items-center gap-0.5 rounded-full border border-[var(--line)] bg-[var(--chip-bg)] p-[3px] backdrop-blur-xl"
             data-el="feed-sort"
           >
             {sortOptions.map((option) => {
@@ -108,10 +107,10 @@ export function FeedToolbar({
                   type="button"
                   aria-pressed={active}
                   onClick={() => onSortChange(option.value)}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                    active ? "text-[#020207]" : "text-[var(--neon-muted)]"
+                  className={`flex min-h-11 items-center rounded-full px-3 text-[12px] font-bold transition-colors ${
+                    active ? "text-white" : "text-[var(--muted)]"
                   }`}
-                  style={active ? { background: NEON_GRADIENT } : undefined}
+                  style={active ? { background: BRAND_GRADIENT } : undefined}
                 >
                   {t(option.labelKey)}
                 </button>
@@ -123,7 +122,7 @@ export function FeedToolbar({
             type="button"
             onClick={toggleSearch}
             aria-label={searchOpen ? t("feed.searchClose") : t("feed.searchOpen")}
-            className="flex h-[30px] w-[30px] items-center justify-center rounded-full border border-[var(--neon-line)] bg-black/45 text-[var(--neon-ink)] backdrop-blur-xl"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--chip-bg)] text-[var(--ink)] backdrop-blur-xl"
             data-el="feed-search-toggle"
           >
             {searchOpen ? <CloseIcon /> : <SearchIcon />}
@@ -133,7 +132,7 @@ export function FeedToolbar({
 
       {searchOpen && (
         <div
-          className="flex items-center gap-2 rounded-full border border-[var(--neon-line)] bg-black/55 px-3 py-1.5 backdrop-blur-xl"
+          className="flex min-h-11 items-center gap-2 rounded-[var(--r-input)] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 backdrop-blur-xl"
           data-el="feed-search-row"
         >
           <SearchIcon />
@@ -143,13 +142,13 @@ export function FeedToolbar({
             onChange={(event) => onKeywordChange(event.target.value)}
             placeholder={t("feed.searchPlaceholder")}
             aria-label={t("feed.searchPlaceholder")}
-            className="min-w-0 flex-1 bg-transparent text-[12px] text-[var(--neon-ink)] outline-none placeholder:text-[var(--neon-muted)]"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)] focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
           />
           <button
             type="button"
             onClick={closeSearch}
             aria-label={t("feed.searchClose")}
-            className="flex items-center text-[var(--neon-muted)]"
+            className="flex min-h-11 min-w-11 items-center justify-center text-[var(--muted)]"
           >
             <CloseIcon />
           </button>

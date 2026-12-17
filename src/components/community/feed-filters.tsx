@@ -12,7 +12,7 @@ export interface FeedFiltersPanelProps {
   onReset: () => void;
 }
 
-const NEON_GRADIENT = "linear-gradient(135deg, var(--neon-cyan), var(--neon-pink))";
+const BRAND_GRADIENT = "var(--grad)";
 
 interface ChipOption<T extends string> {
   value: T;
@@ -90,8 +90,8 @@ function ChipGroup<T extends string>({
 }: ChipGroupProps<T>) {
   const { t } = useTranslation();
   return (
-    <div className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--neon-line)] bg-black/45 px-2 py-1 backdrop-blur-xl">
-      <span className="mr-0.5 whitespace-nowrap text-[10px] font-semibold text-[var(--neon-muted)]">
+    <div className="flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-[var(--line)] bg-[var(--chip-bg)] px-2 py-1 backdrop-blur-xl">
+      <span className="mr-0.5 whitespace-nowrap text-[12px] font-semibold text-[var(--muted)]">
         {label}
       </span>
       {options.map((option) => {
@@ -102,10 +102,10 @@ function ChipGroup<T extends string>({
             type="button"
             aria-pressed={active}
             onClick={() => onSelect(option.value)}
-            className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${
-              active ? "text-[#020207]" : "text-[var(--neon-muted)]"
+            className={`flex min-h-9 items-center whitespace-nowrap rounded-full px-2.5 text-[12px] font-semibold transition-colors ${
+              active ? "text-white" : "text-[var(--muted)]"
             }`}
-            style={active ? { background: NEON_GRADIENT } : undefined}
+            style={active ? { background: BRAND_GRADIENT } : undefined}
           >
             {t(option.labelKey)}
           </button>
@@ -133,10 +133,10 @@ export function FeedFiltersPanel({
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
-        className={`flex w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold backdrop-blur-xl ${
+        className={`flex min-h-11 w-fit items-center gap-1.5 rounded-full border px-4 text-[12px] font-bold backdrop-blur-xl ${
           active
-            ? "border-[var(--neon-pink)] text-[var(--neon-pink)]"
-            : "border-[var(--neon-line)] bg-black/45 text-[var(--neon-ink)]"
+            ? "border-[var(--primary)] bg-[rgba(230,0,18,.12)] text-[var(--primary)]"
+            : "border-[var(--line)] bg-[var(--chip-bg)] text-[var(--ink)]"
         }`}
         data-el="feed-filter-toggle"
       >
@@ -147,7 +147,7 @@ export function FeedFiltersPanel({
 
       {expanded && (
         <div
-          className="scrollbar-none flex items-center gap-2 overflow-x-auto pb-1"
+          className="scrollbar-none scroll-edge-fade flex max-h-[132px] items-center gap-2 overflow-x-auto overflow-y-hidden pb-1"
           data-el="feed-filter-chips"
         >
           <ChipGroup
@@ -171,7 +171,7 @@ export function FeedFiltersPanel({
           <button
             type="button"
             onClick={onReset}
-            className="shrink-0 whitespace-nowrap rounded-full border border-[var(--neon-line)] bg-black/45 px-2.5 py-1 text-[10px] font-semibold text-[var(--neon-muted)] backdrop-blur-xl"
+            className="flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-[var(--line)] bg-[var(--chip-bg)] px-3 text-[12px] font-semibold text-[var(--muted)] backdrop-blur-xl"
             data-el="feed-filter-reset"
           >
             {t("feed.reset")}

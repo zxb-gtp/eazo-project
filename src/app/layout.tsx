@@ -4,7 +4,6 @@ import Script from "next/script";
 import { Geist } from "next/font/google";
 import { EazoProvider } from "@eazo/sdk/react";
 import { cn } from "@/utils/utils";
-import { Toaster } from "@/components/ui/sonner";
 import { UserSyncEffect } from "@/components/user-profile/user-sync-effect";
 import { I18nProvider } from "@/components/i18n/i18n-provider";
 import { LocaleSyncEffect } from "@/components/i18n/locale-sync-effect";
@@ -81,6 +80,7 @@ export default async function RootLayout({
   return (
     <html
       lang={locale}
+      data-theme="b"
       suppressHydrationWarning
       className={cn("h-full antialiased", "font-sans", geist.variable)}
     >
@@ -93,7 +93,6 @@ export default async function RootLayout({
             <LocaleSyncEffect />
             <UserSyncEffect />
             {children}
-            <Toaster />
             {INSPECTOR_ENABLED && <PreviewInspector />}
           </EazoProvider>
         </I18nProvider>
