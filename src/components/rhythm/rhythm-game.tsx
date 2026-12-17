@@ -31,9 +31,32 @@ type ConfirmKind = "exitReady" | "exitPlaying" | "finishEarly";
 type PauseReason = "manual" | "background";
 
 /* ---- Judgment / scoring constants (aligned with remote HEAD 6b50873) ---- */
-/** [PLACEHOLDER] judgment windows — tune via playtest before shipping. */
-const PERFECT_MS = 50;
-const WINDOW_MS = 150;
+/**
+ * Judgment windows are tuning levers, not fixed magic numbers. Both are
+ * adjustable from the ready-overlay calibration panel and persisted in
+ * localStorage, so playtest tuning never needs a recompile.
+ *
+ * Defaults follow the Rhythm Master magnitude (Perfect ~±50ms, Great ~±150ms):
+ * ±50ms sits above the ~20-30ms auditory asynchrony threshold, so Perfect vs
+ * Great is distinguishable by ear; ±150ms is tighter than the old ±200ms
+ * half-window that let high-density charts be hit by the wrong note.
+ * Neither default is playtest-validated — see docs/游戏模块设计.md for the
+ * A/B/C failure signals that decide whether they move toward casual or hardcore.
+ */
+const PERFECT_MS_DEFAULT = 50;
+const WINDOW_MS_DEFAULT = 150;
+/** Same 5ms-per-step convention as the offset calibration. */
+const WINDOW_STEP_MS = 5;
+const PERFECT_MIN_MS = 20;
+const PERFECT_MAX_MS = 100;
+const WINDOW_MIN_MS = 60;
+const WINDOW_MAX_MS = 200;
+const PERFECT_KEY = "eazo:judgePerfectMs";
+const WINDOW_KEY = "eazo:judgeWindowMs";
+/** Invariant: Perfect can never be wider than the hit window. */
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+type JudgeWindows = { perfectMs: number; windowMs: number };
+const DEFAULT_WINDOWS: JudgeWindows = { perfectMs: PERFECT_MS_DEFAULT, windowMs: WINDOW_MS_DEFAULT };
 const HIT_LINE_PCT = 86;
 const TAP_RADIUS = 48; // touch tolerance for trackless taps
 const RING_ANGLE_TOL = 36; // degrees, ring sector hit tolerance
@@ -72,6 +95,65 @@ const B = {
   good: "rgba(255,255,255,.86)",
   miss: "rgba(255,255,255,.45)",
 } as const;
+
+/** One calibration row: label + decrement + value + increment, 44px touch targets. */
+function CalibrationRow({
+  label,
+  value,
+  onMinus,
+  onPlus,
+  dataEl,
+  minusAria,
+  plusAria,
+}: {
+  label: string;
+  value: string;
+  onMinus: () => void;
+  onPlus: () => void;
+  dataEl: string;
+  minusAria: string;
+  plusAria: string;
+}) {
+  const btn =
+    "grid h-11 w-11 place-items-center rounded-full border text-[16px] font-bold";
+  const btnStyle = { borderColor: B.line, background: B.surface, color: B.ink };
+  return (
+    <div className="flex items-center justify-center gap-2" data-el={dataEl}>
+      <span className="w-24 text-right text-[10px] font-bold" style={{ color: B.muted }}>
+        {label}
+      </span>
+      <button
+        type="button"
+        onClick={onMinus}
+        className={btn}
+        style={btnStyle}
+        aria-label={minusAria}
+        data-el={`${dataEl}-minus`}
+      >
+        −
+      </button>
+      <span
+        className="w-16 text-center font-mono text-[12px] font-bold"
+        style={{ color: B.accent, fontVariantNumeric: "tabular-nums" }}
+        role="status"
+        aria-live="polite"
+        data-el={`${dataEl}-value`}
+      >
+        {value}
+      </span>
+      <button
+        type="button"
+        onClick={onPlus}
+        className={btn}
+        style={btnStyle}
+        aria-label={plusAria}
+        data-el={`${dataEl}-plus`}
+      >
+        +
+      </button>
+    </div>
+  );
+}
 
 /**
  * Stage-local keyframes. Kept here (not in globals.css) so the play page
@@ -134,7 +216,11 @@ function useModalA11y(
   onEscape: () => void
 ) {
   const escapeRef = useRef(onEscape);
-  escapeRef.current = onEscape;
+  // Keep the latest callback without re-registering the keydown listener.
+  // Ref writes belong in an effect, never in the render body.
+  useEffect(() => {
+    escapeRef.current = onEscape;
+  }, [onEscape]);
   useEffect(() => {
     if (!active) return;
     const box = boxRef.current;
@@ -188,7 +274,9 @@ function GameDialog({
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef(onCancel);
-  cancelRef.current = onCancel;
+  useEffect(() => {
+    cancelRef.current = onCancel;
+  }, [onCancel]);
   useModalA11y(true, boxRef, () => cancelRef.current());
   return (
     <div
@@ -373,6 +461,25 @@ export function RhythmGame({
       return true;
     }
   });
+  /** Runtime-tunable judgment windows; defaults only until playtest picks a value. */
+  const [judgeWindows, setJudgeWindows] = useState<JudgeWindows>(() => {
+    if (typeof window === "undefined") return { ...DEFAULT_WINDOWS };
+    try {
+      const savedWindow = Number(window.localStorage.getItem(WINDOW_KEY) ?? WINDOW_MS_DEFAULT);
+      const savedPerfect = Number(window.localStorage.getItem(PERFECT_KEY) ?? PERFECT_MS_DEFAULT);
+      const windowMs = Number.isFinite(savedWindow)
+        ? clamp(savedWindow, WINDOW_MIN_MS, WINDOW_MAX_MS)
+        : WINDOW_MS_DEFAULT;
+      const perfectMs = Number.isFinite(savedPerfect)
+        ? clamp(savedPerfect, PERFECT_MIN_MS, Math.min(PERFECT_MAX_MS, windowMs))
+        : PERFECT_MS_DEFAULT;
+      return { perfectMs, windowMs };
+    } catch {
+      return { ...DEFAULT_WINDOWS };
+    }
+  });
+  /** rAF / event callbacks read this so a tuning change never rebinds listeners. */
+  const judgeWindowsRef = useRef<JudgeWindows>(judgeWindows);
 
   const engineRef = useRef<RhythmAudio | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -421,6 +528,10 @@ export function RhythmGame({
     engine.setOffset(offsetMs);
     const importedKey = `imported:${track.id}`;
     const imported = audioSession.get(importedKey);
+    // This effect owns the engine lifecycle, so resetting the phase at load
+    // start is the state sync for that external system. Making it derived
+    // would restructure the whole load state machine for no behavior change.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPhase("loading");
 
     void (async () => {
@@ -448,12 +559,22 @@ export function RhythmGame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [track.id, track.sourceType, track.bpm, track.chartSeed, loadNonce]);
 
-  // ---- player calibration: judgment offset + key sound ----
-  // These two effects are independent of the one-shot keyboard registration
+  // ---- player calibration: judgment offset + key sound + tunable windows ----
+  // These effects are independent of the one-shot keyboard registration
   // below (actionsRef), so no listener is ever rebound on a setting change.
   useEffect(() => {
     keySoundRef.current = keySound;
   }, [keySound]);
+
+  useEffect(() => {
+    judgeWindowsRef.current = judgeWindows;
+    try {
+      window.localStorage.setItem(PERFECT_KEY, String(judgeWindows.perfectMs));
+      window.localStorage.setItem(WINDOW_KEY, String(judgeWindows.windowMs));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [judgeWindows]);
 
   useEffect(() => {
     engineRef.current?.setOffset(offsetMs);
@@ -638,7 +759,7 @@ export function RhythmGame({
     const el = elsRef.current[idx];
     if (!el) return;
     const delta = Math.abs(st - note.timeMs);
-    const kind: JudgeKind = delta <= PERFECT_MS ? "perfect" : "great";
+    const kind: JudgeKind = delta <= judgeWindowsRef.current.perfectMs ? "perfect" : "great";
 
     if (note.type === "hold") {
       el.dataset.state = "hitting";
@@ -688,7 +809,7 @@ export function RhythmGame({
       if (!el || (el.dataset.state ?? "pending") !== "pending") continue;
       if (!predicate(n)) continue;
       const delta = Math.abs(st - n.timeMs);
-      if (delta <= WINDOW_MS && delta < bestDelta) {
+      if (delta <= judgeWindowsRef.current.windowMs && delta < bestDelta) {
         best = i;
         bestDelta = delta;
       }
@@ -731,6 +852,19 @@ export function RhythmGame({
 
   const changeOffset = (delta: number) =>
     setOffsetMs((v) => Math.max(-OFFSET_MAX_MS, Math.min(OFFSET_MAX_MS, v + delta)));
+
+  /** Tuning levers for playtest. Narrowing the hit window also narrows Perfect
+   *  so the invariant `perfectMs <= windowMs` always holds. */
+  const changeWindow = (delta: number) =>
+    setJudgeWindows((v) => {
+      const windowMs = clamp(v.windowMs + delta, WINDOW_MIN_MS, WINDOW_MAX_MS);
+      return { windowMs, perfectMs: Math.min(v.perfectMs, windowMs) };
+    });
+  const changePerfect = (delta: number) =>
+    setJudgeWindows((v) => ({
+      ...v,
+      perfectMs: clamp(v.perfectMs + delta, PERFECT_MIN_MS, Math.min(PERFECT_MAX_MS, v.windowMs)),
+    }));
 
   /** Direct-DOM press feedback (B-direction red), mirrors the useRef
    *  architecture and never enters the rAF path or triggers a React render. */
@@ -956,7 +1090,7 @@ export function RhythmGame({
       }
 
       // auto-miss: note passed its window untouched
-      if (state === "pending" && delta > WINDOW_MS) {
+      if (state === "pending" && delta > judgeWindowsRef.current.windowMs) {
         el.dataset.state = "miss";
         el.style.opacity = "0.12";
         comboRef.current = 0;
@@ -1107,13 +1241,17 @@ export function RhythmGame({
     flashLane,
     isBlocked: () => false,
   });
-  actionsRef.current = {
-    handleInput,
-    breakHoldsIn,
-    pauseGame,
-    flashLane,
-    isBlocked: () => pausedRef.current || confirmRef.current !== null || countdownRef.current !== null,
-  };
+  // Latest callbacks for the once-registered keyboard handlers. Syncing after
+  // commit is equivalent for event callbacks, but keeps ref writes out of render.
+  useEffect(() => {
+    actionsRef.current = {
+      handleInput,
+      breakHoldsIn,
+      pauseGame,
+      flashLane,
+      isBlocked: () => pausedRef.current || confirmRef.current !== null || countdownRef.current !== null,
+    };
+  });
 
   // ---- keyboard input: registered ONCE, latest callback via ref ----
   useEffect(() => {
@@ -1178,8 +1316,11 @@ export function RhythmGame({
   }, []);
 
   // ---- screen-reader announcements: phase changes + judge summaries only ----
+  // The live region also receives event-driven text (combo milestones, resume),
+  // so it cannot be a pure derivation of phase without changing SR behavior.
   useEffect(() => {
     if (phase === "loading") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setAnnouncement(
         track.sourceType === "imported"
           ? t("play.loadingImport", { defaultValue: "正在解码导入音频…" })
@@ -1668,63 +1809,61 @@ export function RhythmGame({
             <p className="mt-2 text-center text-[10px]" style={{ color: B.muted }} role="status">
               {t("play.hintKeys", { keys: template.keyLabels.join(" / ") })}
             </p>
-            {/* judgement calibration (remote HEAD 6b50873), B-direction shell */}
+            {/* judgement calibration (remote HEAD 6b50873), B-direction shell.
+                Three tuning levers: offset, Perfect window, hit window. */}
             <div
-              className="mt-2 flex flex-wrap items-center justify-center gap-2 rounded-2xl border px-3 py-2"
+              className="mt-2 flex flex-col gap-2 rounded-2xl border px-3 py-2"
               style={{ borderColor: B.line, background: "rgba(12,12,14,.72)" }}
               role="group"
               aria-label={t("play.offsetLabel")}
               data-el="play-calibration"
             >
-              <span className="text-[10px] font-bold" style={{ color: B.muted }}>
-                {t("play.offsetLabel")}
-              </span>
-              <button
-                type="button"
-                onClick={() => changeOffset(-OFFSET_STEP_MS)}
-                className="grid h-11 w-11 place-items-center rounded-full border text-[16px] font-bold"
-                style={{ borderColor: B.line, background: B.surface, color: B.ink }}
-                aria-label="decrease judgment offset"
-                data-el="offset-minus"
-              >
-                −
-              </button>
-              <span
-                className="w-14 text-center font-mono text-[12px] font-bold"
-                style={{ color: B.accent, fontVariantNumeric: "tabular-nums" }}
-                data-el="offset-value"
-                role="status"
-                aria-live="polite"
-              >
-                {offsetMs > 0 ? `+${offsetMs}` : offsetMs} ms
-              </span>
-              <button
-                type="button"
-                onClick={() => changeOffset(OFFSET_STEP_MS)}
-                className="grid h-11 w-11 place-items-center rounded-full border text-[16px] font-bold"
-                style={{ borderColor: B.line, background: B.surface, color: B.ink }}
-                aria-label="increase judgment offset"
-                data-el="offset-plus"
-              >
-                +
-              </button>
-              <button
-                type="button"
-                onClick={() => setKeySound((v) => !v)}
-                className="flex h-11 items-center justify-center rounded-full border px-3 text-[11px] font-bold"
-                style={{
-                  borderColor: keySound ? "rgba(230,0,18,.55)" : B.line,
-                  background: keySound ? "rgba(230,0,18,.16)" : B.surface,
-                  color: B.ink,
-                }}
-                aria-pressed={keySound}
-                data-el="key-sound-toggle"
-              >
-                {t("play.keySound")} {keySound ? "ON" : "OFF"}
-              </button>
+              <CalibrationRow
+                label={t("play.offsetLabel")}
+                value={`${offsetMs > 0 ? `+${offsetMs}` : offsetMs} ms`}
+                onMinus={() => changeOffset(-OFFSET_STEP_MS)}
+                onPlus={() => changeOffset(OFFSET_STEP_MS)}
+                dataEl="offset"
+                minusAria="decrease judgment offset"
+                plusAria="increase judgment offset"
+              />
+              <CalibrationRow
+                label={t("play.perfectLabel")}
+                value={`±${judgeWindows.perfectMs} ms`}
+                onMinus={() => changePerfect(-WINDOW_STEP_MS)}
+                onPlus={() => changePerfect(WINDOW_STEP_MS)}
+                dataEl="perfect-window"
+                minusAria="decrease perfect window"
+                plusAria="increase perfect window"
+              />
+              <CalibrationRow
+                label={t("play.windowLabel")}
+                value={`±${judgeWindows.windowMs} ms`}
+                onMinus={() => changeWindow(-WINDOW_STEP_MS)}
+                onPlus={() => changeWindow(WINDOW_STEP_MS)}
+                dataEl="hit-window"
+                minusAria="decrease hit window"
+                plusAria="increase hit window"
+              />
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setKeySound((v) => !v)}
+                  className="flex h-11 items-center justify-center rounded-full border px-3 text-[11px] font-bold"
+                  style={{
+                    borderColor: keySound ? "rgba(230,0,18,.55)" : B.line,
+                    background: keySound ? "rgba(230,0,18,.16)" : B.surface,
+                    color: B.ink,
+                  }}
+                  aria-pressed={keySound}
+                  data-el="key-sound-toggle"
+                >
+                  {t("play.keySound")} {keySound ? "ON" : "OFF"}
+                </button>
+              </div>
             </div>
             <p className="mt-1 text-center text-[9px]" style={{ color: B.muted }} data-el="offset-hint">
-              {t("play.offsetHint")}
+              {t("play.offsetHint")} · {t("play.windowHint")}
             </p>
           </div>
         )}
