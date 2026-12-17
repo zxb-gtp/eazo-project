@@ -149,7 +149,10 @@
     "lanes": "第 {{n}} 轨",
     "laneN": "第 {{n}} 轨",
     "hintKeys": "键盘 {{keys}} · 或点击屏幕",
-    "hold": "HOLD"
+    "hold": "HOLD",
+    "offsetLabel": "判定偏移",
+    "keySound": "按键音",
+    "offsetHint": "音画不同步时微调，每档 5ms"
   },
   "result": {
     "gradeS": "霓虹连击完成",

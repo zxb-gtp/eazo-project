@@ -149,7 +149,10 @@
     "lanes": "Lane {{n}}",
     "laneN": "Lane {{n}}",
     "hintKeys": "Keys {{keys}} · or tap the screen",
-    "hold": "HOLD"
+    "hold": "HOLD",
+    "offsetLabel": "Judgment offset",
+    "keySound": "Key sound",
+    "offsetHint": "Fine-tune if audio drifts, 5ms per step"
   },
   "result": {
     "gradeS": "Neon Combo Complete",

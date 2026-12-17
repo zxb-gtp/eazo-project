@@ -204,6 +204,8 @@ export class RhythmAudio {
   private source: AudioBufferSourceNode | null = null;
   private buffer: AudioBuffer | null = null;
   private startedAt = 0;
+  /** Player-adjustable judgment offset (ms). Negative shifts the chart earlier. */
+  private offsetMs = 0;
   playing = false;
 
   private ensureCtx(): AudioContext {
@@ -245,10 +247,55 @@ export class RhythmAudio {
     this.playing = true;
   }
 
-  /** Song time in ms since playback start (clamped to 0). */
+  /** Player-adjustable judgment offset (ms). Negative shifts the chart earlier. */
+  setOffset(ms: number): void {
+    this.offsetMs = Math.max(-150, Math.min(150, ms));
+  }
+
+  /** Audio output latency in ms; browsers without outputLatency fall back to baseLatency. */
+  private outputLatencyMs(): number {
+    if (!this.ctx) return 0;
+    const out = (this.ctx as AudioContext & { outputLatency?: number }).outputLatency;
+    if (typeof out === "number" && Number.isFinite(out) && out > 0) return out * 1000;
+    const base = this.ctx.baseLatency;
+    return typeof base === "number" && Number.isFinite(base) ? base * 1000 : 0;
+  }
+
+  /**
+   * Song time in ms as the player *hears* it. ctx.currentTime is the render
+   * clock, so subtract output latency before judging/animating; otherwise the
+   * chart runs ahead of the audio by L ms on every device (and by 40-200 ms
+   * on Bluetooth). Both judging and frame() read this, so audio and visuals
+   * stay on one clock.
+   */
   songTime(): number {
     if (!this.ctx || !this.playing) return 0;
-    return Math.max(0, (this.ctx.currentTime - this.startedAt) * 1000);
+    return Math.max(0, (this.ctx.currentTime - this.startedAt) * 1000 - this.outputLatencyMs() + this.offsetMs);
+  }
+
+  /**
+   * Contingent hit sound, triggered by player input only — never baked into
+   * the deterministic 48s track. 45ms is shorter than the densest 125ms note
+   * spacing and longer than the ~20ms auditory asynchrony threshold.
+   */
+  hit(kind: "perfect" | "great" | "miss" | "hold"): void {
+    if (!this.playing) return;
+    const ctx = this.ensureCtx();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    const freq = kind === "perfect" ? 1320 : kind === "great" ? 880 : kind === "hold" ? 1100 : 180;
+    const dur = kind === "miss" ? 0.06 : 0.045;
+    const peak = kind === "miss" ? 0.05 : kind === "great" ? 0.1 : 0.14;
+    osc.type = kind === "miss" ? "sine" : "triangle";
+    osc.frequency.setValueAtTime(freq, now);
+    if (kind === "miss") osc.frequency.exponentialRampToValueAtTime(120, now + dur);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(peak, now + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(g).connect(this.master!);
+    osc.start(now);
+    osc.stop(now + dur + 0.01);
   }
 
   durationMs(): number {

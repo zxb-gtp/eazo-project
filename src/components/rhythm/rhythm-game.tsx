@@ -28,12 +28,22 @@ export interface GameTrack {
 type Phase = "loading" | "ready" | "starting" | "playing" | "finished";
 type JudgeKind = "perfect" | "great" | "good" | "miss" | "hold";
 
-const WINDOW_MS = 200;
+/** [PLACEHOLDER] judgment windows — tune via playtest before shipping. */
+const PERFECT_MS = 50;
+const WINDOW_MS = 150;
 const HIT_LINE_PCT = 86;
 const TAP_RADIUS = 48; // touch tolerance for trackless taps
 const RING_ANGLE_TOL = 36; // degrees, ring sector hit tolerance
 /** Fade-out duration (ms) for the ready overlay before playback actually begins. */
 const START_TRANSITION_MS = 260;
+/** Feedback durations: judge text must not outstay the densest 125ms note spacing. */
+const JUDGE_ANIM_MS = 160;
+const KEY_FLASH_MS = 140;
+/** Player-facing calibration, 5ms per step (same convention as Rhythm Master). */
+const OFFSET_STEP_MS = 5;
+const OFFSET_MAX_MS = 150;
+const OFFSET_KEY = "eazo:judgeOffsetMs";
+const KEY_SOUND_KEY = "eazo:keySound";
 
 function gradeFor(acc: number): string {
   if (acc >= 0.95) return "S";
@@ -138,6 +148,25 @@ export function RhythmGame({
     accuracy: number;
     grade: string;
   } | null>(null);
+  // Lazy init reads persisted calibration on the client. The ready overlay is
+  // not rendered on the server (phase starts at "loading"), so no hydration mismatch.
+  const [offsetMs, setOffsetMs] = useState(() => {
+    if (typeof window === "undefined") return 0;
+    try {
+      const saved = Number(window.localStorage.getItem(OFFSET_KEY) ?? 0);
+      return Number.isFinite(saved) ? Math.max(-OFFSET_MAX_MS, Math.min(OFFSET_MAX_MS, saved)) : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [keySound, setKeySound] = useState(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      return window.localStorage.getItem(KEY_SOUND_KEY) !== "off";
+    } catch {
+      return true;
+    }
+  });
 
   const engineRef = useRef<RhythmAudio | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -157,6 +186,10 @@ export function RhythmGame({
   const lanePointersRef = useRef<Map<number, number>>(new Map());
   const ringPointersRef = useRef<Map<number, number>>(new Map());
   const judgeSeqRef = useRef(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const hitLineRef = useRef<HTMLDivElement>(null);
+  const keySoundRef = useRef(true);
+  const flashMapRef = useRef(new Map<HTMLElement, { bg: string; shadow: string; trans: string; timer: number }>());
 
   useEffect(() => {
     phaseRef.current = phase;
@@ -196,6 +229,21 @@ export function RhythmGame({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [track.id, track.sourceType, track.bpm, track.chartSeed]);
+
+  // ---- player calibration: judgment offset + key sound ----
+  useEffect(() => {
+    keySoundRef.current = keySound;
+  }, [keySound]);
+
+  useEffect(() => {
+    engineRef.current?.setOffset(offsetMs);
+    try {
+      window.localStorage.setItem(OFFSET_KEY, String(offsetMs));
+      window.localStorage.setItem(KEY_SOUND_KEY, keySound ? "on" : "off");
+    } catch {
+      /* storage unavailable */
+    }
+  }, [offsetMs, keySound]);
 
   // ---- register note + hold-arc elements once the chart renders ----
   useEffect(() => {
@@ -295,6 +343,7 @@ export function RhythmGame({
       arc.style.opacity = "0";
       arc.setAttribute("stroke-dasharray", "0 100");
     }
+    if (keySoundRef.current) engineRef.current?.hit("hold");
     scoreRef.current += 600 + comboRef.current * 5;
     setScore(scoreRef.current);
     setJudge({ text: t("play.hold"), key: judgeSeqRef.current++, kind: "hold" });
@@ -323,6 +372,7 @@ export function RhythmGame({
       }
       comboRef.current = 0;
       setCombo(0);
+      if (keySoundRef.current) engineRef.current?.hit("miss");
       countsRef.current.miss += 1;
       setJudge({ text: t("result.miss"), key: judgeSeqRef.current++, kind: "miss" });
     }
@@ -338,7 +388,7 @@ export function RhythmGame({
     const el = elsRef.current[idx];
     if (!el) return;
     const delta = Math.abs(st - note.timeMs);
-    const kind: JudgeKind = delta <= 55 ? "perfect" : delta <= 120 ? "great" : "good";
+    const kind: JudgeKind = delta <= PERFECT_MS ? "perfect" : "great";
 
     if (note.type === "hold") {
       el.dataset.state = "hitting";
@@ -364,6 +414,8 @@ export function RhythmGame({
     setScore(scoreRef.current);
     setCombo(comboRef.current);
     setJudge({ text: t(`result.${kind}`), key: judgeSeqRef.current++, kind });
+    if (keySoundRef.current) engine.hit(kind === "perfect" ? "perfect" : "great");
+    flashHitLine();
   };
 
   /** Find the earliest unjudged note matching a predicate within the window. */
@@ -422,6 +474,46 @@ export function RhythmGame({
     tryHit(predicate);
   };
 
+  const changeOffset = (delta: number) =>
+    setOffsetMs((v) => Math.max(-OFFSET_MAX_MS, Math.min(OFFSET_MAX_MS, v + delta)));
+
+  /** Direct-DOM press feedback; mirrors the useRef architecture, no React re-render. */
+  const flashLane = (lane: number) => {
+    const root = rootRef.current;
+    if (!root) return;
+    const laneEls = root.querySelectorAll<HTMLElement>('[data-el="game-lane"]');
+    const padEls = root.querySelectorAll<HTMLElement>('[data-el="game-pad"]');
+    const targets = [laneEls[lane], padEls[lane]].filter((e): e is HTMLElement => Boolean(e));
+    targets.forEach((el) => {
+      const map = flashMapRef.current;
+      const prev = map.get(el);
+      if (prev) window.clearTimeout(prev.timer);
+      else map.set(el, { bg: el.style.background, shadow: el.style.boxShadow, trans: el.style.transition, timer: 0 });
+      const state = map.get(el)!;
+      el.style.transition = "none";
+      el.style.background = "rgba(25,247,255,.24)";
+      el.style.boxShadow = "0 0 26px rgba(25,247,255,.7), inset 0 0 22px rgba(25,247,255,.3)";
+      state.timer = window.setTimeout(() => {
+        el.style.transition = state.trans || "background 160ms ease-out, box-shadow 160ms ease-out";
+        el.style.background = state.bg;
+        el.style.boxShadow = state.shadow;
+        map.delete(el);
+      }, KEY_FLASH_MS);
+    });
+  };
+
+  /** Hit-line pulse on a successful judgment — the feedback happens where the eye is. */
+  const flashHitLine = () => {
+    const el = hitLineRef.current;
+    if (!el) return;
+    el.style.transition = "none";
+    el.style.filter = "brightness(2.4)";
+    window.setTimeout(() => {
+      el.style.transition = "filter 180ms ease-out";
+      el.style.filter = "";
+    }, 80);
+  };
+
   // ---- per-frame note animation ----
   function frame() {
     const engine = engineRef.current;
@@ -441,7 +533,9 @@ export function RhythmGame({
       const state = el.dataset.state ?? "pending";
       const visibleAt = note.timeMs - TRAVEL_MS;
       const delta = st - note.timeMs;
-      const progress = Math.min(1.15, (st - visibleAt) / TRAVEL_MS);
+      // Clamp at the hit line: a note must not keep travelling past the point
+      // where it can still be judged, or "visual arrival" and "judgment" diverge.
+      const progress = Math.min(1, (st - visibleAt) / TRAVEL_MS);
 
       if (mode === "lane") {
         if (note.type === "hold") {
@@ -493,9 +587,10 @@ export function RhythmGame({
       // auto-miss: note passed its window untouched
       if (state === "pending" && delta > WINDOW_MS) {
         el.dataset.state = "miss";
-        el.style.opacity = "0.12";
+        el.style.opacity = "0";
         comboRef.current = 0;
         setCombo(0);
+        if (keySoundRef.current) engineRef.current?.hit("miss");
         countsRef.current.miss += 1;
         setJudge({ text: t("result.miss"), key: judgeSeqRef.current++, kind: "miss" });
         continue;
@@ -518,6 +613,7 @@ export function RhythmGame({
   const onLanePointerDown = (lane: number) => (e: React.PointerEvent) => {
     e.preventDefault();
     lanePointersRef.current.set(lane, e.pointerId);
+    flashLane(lane);
     handleInput((n) => n.slot === lane);
   };
   const onLanePointerUp = (lane: number) => (e: React.PointerEvent) => {
@@ -626,6 +722,7 @@ export function RhythmGame({
       const keyIdx = tpl.keys.indexOf(e.key.toLowerCase());
       if (keyIdx < 0) return;
       e.preventDefault();
+      flashLane(keyIdx);
       if (tpl.mode === "lane") {
         handleInput((n) => n.slot === keyIdx);
       } else if (tpl.mode === "ring") {
@@ -668,6 +765,7 @@ export function RhythmGame({
 
   return (
     <div
+      ref={rootRef}
       className="relative h-full overflow-hidden"
       style={{
         background:
@@ -764,7 +862,9 @@ export function RhythmGame({
               ))}
             </div>
             <div
+              ref={hitLineRef}
               className="absolute inset-x-0 z-[3] h-[3px]"
+              data-el="game-hit-line"
               style={{
                 top: `${HIT_LINE_PCT}%`,
                 background: "linear-gradient(90deg, transparent, var(--neon-cyan), var(--neon-pink), transparent)",
@@ -918,11 +1018,11 @@ export function RhythmGame({
         {judge && (
           <div
             key={judge.key}
-            className="absolute left-1/2 top-[58%] z-[4] -translate-x-1/2 text-[22px] font-black tracking-wide"
+            className={`absolute left-1/2 z-[4] -translate-x-1/2 text-[22px] font-black tracking-wide ${isLane ? "top-[76%]" : "top-[58%]"}`}
             style={{
               color: judgeColor,
               textShadow: `0 0 24px ${judgeColor}`,
-              animation: "neon-judge .28s ease-out both",
+              animation: `neon-judge ${JUDGE_ANIM_MS}ms ease-out both`,
             }}
             data-el="judge-text"
           >
@@ -977,6 +1077,38 @@ export function RhythmGame({
             </button>
             <p className="mt-2 text-center text-[10px] text-[var(--neon-muted)]">
               {t("play.hintKeys", { keys: template.keyLabels.join(" / ") })}
+            </p>
+            <div className="mt-2 flex items-center justify-center gap-2" data-el="play-calibration">
+              <span className="text-[10px] text-[var(--neon-muted)]">{t("play.offsetLabel")}</span>
+              <button
+                onClick={() => changeOffset(-OFFSET_STEP_MS)}
+                className="grid h-6 w-6 place-items-center rounded-full border border-white/20 text-[12px] text-[var(--neon-ink)]"
+                data-el="offset-minus"
+                aria-label="decrease judgment offset"
+              >
+                -
+              </button>
+              <span className="w-12 text-center font-mono text-[11px] text-[var(--neon-cyan)]" data-el="offset-value">
+                {offsetMs > 0 ? `+${offsetMs}` : offsetMs} ms
+              </span>
+              <button
+                onClick={() => changeOffset(OFFSET_STEP_MS)}
+                className="grid h-6 w-6 place-items-center rounded-full border border-white/20 text-[12px] text-[var(--neon-ink)]"
+                data-el="offset-plus"
+                aria-label="increase judgment offset"
+              >
+                +
+              </button>
+              <button
+                onClick={() => setKeySound((v) => !v)}
+                className="rounded-full border border-white/20 px-2 py-1 text-[10px] text-[var(--neon-ink)]"
+                data-el="key-sound-toggle"
+              >
+                {t("play.keySound")} {keySound ? "ON" : "OFF"}
+              </button>
+            </div>
+            <p className="mt-1 text-center text-[9px] text-[var(--neon-muted)]" data-el="offset-hint">
+              {t("play.offsetHint")}
             </p>
           </div>
         )}
