@@ -1,23 +1,20 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { notifications, EazoNotificationPublishError } from "@eazo/sdk/server";
 import { requireAuth } from "@/lib/auth";
+import { buildTestMessage } from "@/lib/notifications/messages";
 
-/**
- * Sends a test push to every subscriber of this app. The template ships a
- * static message so the route works immediately after `bun run cleanup:demo`.
- * Customize `title` / `body` / `data` for your product.
- */
+/** Sends a business-styled test push to every subscriber of this app. */
 export async function POST(request: NextRequest) {
   const auth = requireAuth(request);
   if (!auth.ok) return auth.response;
 
   const callerLabel =
     auth.user.name?.trim() || auth.user.email?.split("@")[0] || "there";
+  const message = buildTestMessage(callerLabel);
 
   try {
     const result = await notifications.publish({
-      title: `Hello, ${callerLabel} 👋`,
-      body: "This is a test notification from your Eazo app.",
+      ...message,
       data: {
         source: "test-button",
         triggeredByUserId: auth.user.id,

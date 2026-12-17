@@ -1,3 +1,22 @@
+/**
+ * ⚠️⚠️⚠️  高危脚本 · 请勿执行  ⚠️⚠️⚠️
+ *
+ * 本文件是 Eazo 脚手架模板自带的「演示代码清理脚本」，为模板兼容而保留。
+ * 它会把当前项目【不可逆地重置回脚手架模板】，具体包括：
+ *   - 删除 src/lib/db/migrations、src/lib/mcp/tools 等目录；
+ *   - 把 src/app/page.tsx 重写为模板首页；
+ *   - 把 src/i18n/locales/{en-US,zh-CN}.json 重写为模板文案（丢失全部业务词条）；
+ *   - 把 src/app/api/notifications/test/route.ts 重写为模板测试推送；
+ *   - 把 src/lib/mcp/server.ts 重写为无 tool 的空壳。
+ *
+ * 当前项目「午夜霓虹」的社区广场筛选、通知业务文案、MCP 只读工具等能力
+ * 一旦执行本脚本将全部丢失，且不在脚本的恢复范围内。
+ *
+ * 除非你明确知道自己在做什么、且已在独立分支做好完整备份，否则：
+ *   不要运行 `bun run cleanup:demo`，也不要执行 `bun scripts/cleanup-demo.ts`。
+ *
+ * 本警告仅为提示，脚本逻辑保持不变；新增业务代码时无需改动本文件。
+ */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 

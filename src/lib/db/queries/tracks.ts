@@ -88,6 +88,18 @@ export async function listMyTracks(userId: string): Promise<Track[]> {
 }
 
 /**
+ * 历史总榜：按 likesCount 降序取 Top N（只读，不查 track_likes，不返回 liked）。
+ * limit 被夹在 [1, 10]，避免异常入参导致全表扫描。
+ */
+export async function listTopLikedTracks(limit = 3): Promise<Track[]> {
+  return db
+    .select(baseSelect)
+    .from(tracks)
+    .orderBy(desc(tracks.likesCount))
+    .limit(Math.min(Math.max(limit, 1), 10));
+}
+
+/**
  * Toggles a like for (userId, trackId) and keeps tracks.likesCount in sync.
  * Returns the new liked state and the fresh counter.
  */
