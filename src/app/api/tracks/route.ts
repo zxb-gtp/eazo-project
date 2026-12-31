@@ -4,9 +4,10 @@ import {
   createTrack,
   findTrackByGenerationJobId,
   getGenerationJobById,
-  listTracks,
+  queryTracks,
   stripTrackSecrets,
 } from "@/lib/db/queries";
+import { parseFeedQuery } from "@/lib/community/feed-query";
 import { isValidTemplateId, DEFAULT_TEMPLATE_ID } from "@/lib/game/templates";
 import type { GenerationTimedLyric } from "@/lib/db/schema/generation-jobs";
 import { z } from "zod";
@@ -41,16 +42,31 @@ function withTruthfulSourceTag(tags: string[], source: "ai" | "local_synth" | "i
   return cleaned;
 }
 
-/** GET /api/tracks — public community feed (optional auth annotates likes). */
+/**
+ * GET /api/tracks — public community feed (optional auth annotates likes).
+ * Supports server-side filtering & sorting over all visible tracks:
+ *   ?sort=latest|hot&mode=all|lane|trackless|ring&difficulty=all|low|mid|high
+ *   &bpm=all|low|mid|high&q=<keyword>&limit=50
+ * Returns `{ ok, tracks, total, limit }` where `total` counts all matches.
+ */
 export async function GET(request: NextRequest) {
   const auth = requireAuth(request);
   const viewerId = auth.ok ? auth.user.id : undefined;
-  const limitParam = new URL(request.url).searchParams.get("limit");
-  const limit = limitParam ? Number(limitParam) : 50;
+
+  const parsed = parseFeedQuery(new URL(request.url).searchParams);
+  if (!parsed.ok) {
+    return NextResponse.json({ ok: false, error: parsed.error }, { status: 400 });
+  }
+  const { limit, ...filters } = parsed.query;
 
   try {
-    const rows = await listTracks({ viewerId, limit: Number.isFinite(limit) ? limit : 50 });
-    return NextResponse.json({ ok: true, tracks: rows.map(stripTrackSecrets) });
+    const page = await queryTracks({ viewerId, limit, ...filters });
+    return NextResponse.json({
+      ok: true,
+      tracks: page.tracks.map(stripTrackSecrets),
+      total: page.total,
+      limit,
+    });
   } catch (err) {
     console.error("[tracks] list failed", err);
     return NextResponse.json({ ok: false, error: "feed_unavailable" }, { status: 500 });

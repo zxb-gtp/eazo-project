@@ -1,15 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { auth } from "@eazo/sdk";
 import { useEazo } from "@eazo/sdk/react";
-import { fetchTracks, toggleLike } from "@/lib/api";
+import { fetchTracksPage, toggleLike } from "@/lib/api";
 import {
   DEFAULT_FILTERS,
-  filterAndSortTracks,
+  hasActiveFeedFilters,
   type FeedFilters,
 } from "@/lib/community/filter-tracks";
 import type { TrackWithLike } from "@/lib/db/queries/tracks";
@@ -18,68 +18,86 @@ import { FeedFiltersPanel } from "./feed-filters";
 import { FeedToolbar } from "./feed-toolbar";
 import { TrackCard } from "./track-card";
 
+const FEED_PAGE_LIMIT = 50;
+const KEYWORD_DEBOUNCE_MS = 250;
+
 /**
  * Community plaza: full-screen snap-scroll track cards (TikTok-style feed).
  * First screen of the app — browse, like, play, and remix works.
  *
- * 数据流约定：rawTracks 是唯一可写数据源（加载 / 点赞只改它）；
- * visibleTracks 是 useMemo 派生的只读视图，绝不写回 state，
- * 否则筛选/排序后的数组会让点赞的乐观更新错位。
+ * 数据流约定：筛选 / 排序 / 搜索全部在服务端完成（GET /api/tracks?...），
+ * rawTracks 是服务端返回的当前页，也是唯一可写数据源（点赞只乐观改它）；
+ * appliedFilters 记录当前页对应的筛选条件，避免切换筛选的请求返回前误判空态。
  */
 export function Feed() {
   const { t } = useTranslation();
   const router = useRouter();
   const user = useEazo((s) => s.auth.user);
   const [rawTracks, setRawTracks] = useState<TrackWithLike[] | null>(null);
+  const [total, setTotal] = useState(0);
   const [filters, setFilters] = useState<FeedFilters>(DEFAULT_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState<FeedFilters>(DEFAULT_FILTERS);
   const [error, setError] = useState(false);
   const [reportTrackId, setReportTrackId] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const visibleTracks = useMemo(
-    () => filterAndSortTracks(rawTracks ?? [], filters),
-    [rawTracks, filters]
-  );
+  const feedRef = useRef<HTMLDivElement>(null);
+  const keywordRef = useRef(filters.keyword);
+  const hasDataRef = useRef(false);
 
-  const isFiltered = useMemo(
-    () =>
-      filters.mode !== "all" ||
-      filters.difficulty !== "all" ||
-      filters.bpm !== "all" ||
-      filters.keyword.trim().length > 0,
-    [filters]
-  );
-
-  const load = useCallback(async () => {
-    setError(false);
-    try {
-      setRawTracks(await fetchTracks(50));
-    } catch {
-      setError(true);
-    }
-  }, []);
-
+  // Runs on mount, whenever filters change (keyword typing is debounced) and
+  // on explicit retry / reload after a failed like toggle.
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
+    const keywordChanged = keywordRef.current !== filters.keyword;
+    keywordRef.current = filters.keyword;
+    const delay = keywordChanged ? KEYWORD_DEBOUNCE_MS : 0;
+
+    const timer = window.setTimeout(async () => {
+      setRefreshing(true);
       try {
-        const rows = await fetchTracks(50);
-        if (!cancelled) setRawTracks(rows);
+        const page = await fetchTracksPage({ filters, limit: FEED_PAGE_LIMIT });
+        if (cancelled) return;
+        hasDataRef.current = true;
+        setRawTracks(page.tracks);
+        setTotal(page.total);
+        setAppliedFilters(filters);
+        setError(false);
       } catch {
-        if (!cancelled) setError(true);
+        if (cancelled) return;
+        if (hasDataRef.current) {
+          toast.error(t("feed.loadFailed"));
+        } else {
+          setError(true);
+        }
+      } finally {
+        if (!cancelled) setRefreshing(false);
       }
-    })();
+    }, delay);
+
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
+  }, [filters, reloadNonce, t]);
+
+  const scrollFeedToTop = useCallback(() => {
+    feedRef.current?.scrollTo({ top: 0 });
   }, []);
 
-  const updateFilters = useCallback((patch: Partial<FeedFilters>) => {
-    setFilters((prev) => ({ ...prev, ...patch }));
-  }, []);
+  const updateFilters = useCallback(
+    (patch: Partial<FeedFilters>) => {
+      setFilters((prev) => ({ ...prev, ...patch }));
+      scrollFeedToTop();
+    },
+    [scrollFeedToTop]
+  );
 
   const resetFilters = useCallback(() => {
     setFilters(DEFAULT_FILTERS);
-  }, []);
+    scrollFeedToTop();
+  }, [scrollFeedToTop]);
 
   const handleSortChange = useCallback(
     (sort: FeedFilters["sort"]) => updateFilters({ sort }),
@@ -102,7 +120,7 @@ export function Feed() {
       if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
         navigator.vibrate(10);
       }
-      // 乐观更新只作用于原始数据源；派生视图会自动重算。
+      // 乐观更新只作用于当前页数据源；失败后重新向服务端取当前筛选结果。
       setRawTracks((prev) =>
         prev
           ? prev.map((tr) =>
@@ -119,10 +137,10 @@ export function Feed() {
         );
       } catch {
         toast.error(t("feed.loadFailed"));
-        void load();
+        setReloadNonce((n) => n + 1);
       }
     },
-    [user, t, load]
+    [user, t]
   );
 
   const handlePlay = useCallback(
@@ -147,6 +165,8 @@ export function Feed() {
     [user, t]
   );
 
+  const isFiltered = hasActiveFeedFilters(filters);
+
   if (error) {
     return (
       <div
@@ -156,7 +176,10 @@ export function Feed() {
       >
         <p className="text-sm text-[var(--muted)]">{t("feed.loadFailed")}</p>
         <button
-          onClick={() => void load()}
+          onClick={() => {
+            setError(false);
+            setReloadNonce((n) => n + 1);
+          }}
           className="min-h-11 rounded-[var(--r-btn)] px-5 py-2.5 text-[13px] font-bold text-white"
           style={{ background: "var(--grad)", boxShadow: "var(--shadow)" }}
           data-el="feed-error-retry"
@@ -177,7 +200,7 @@ export function Feed() {
     );
   }
 
-  if (rawTracks.length === 0) {
+  if (rawTracks.length === 0 && !hasActiveFeedFilters(appliedFilters)) {
     return (
       <div
         className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center"
@@ -223,16 +246,18 @@ export function Feed() {
             aria-live="polite"
             data-el="feed-result-count"
           >
-            {t("feed.filterActive")} · {t("feed.resultCount", { n: visibleTracks.length })}
+            {t("feed.filterActive")} · {t("feed.resultCount", { n: total })}
           </span>
         )}
       </div>
 
       <div
+        ref={feedRef}
+        aria-busy={refreshing}
         className="feed h-full snap-y snap-mandatory overflow-y-auto scrollbar-none"
         data-el="community-feed"
       >
-        {visibleTracks.length === 0 ? (
+        {rawTracks.length === 0 ? (
           <div
             className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center"
             data-el="feed-filter-empty"
@@ -253,7 +278,7 @@ export function Feed() {
             </button>
           </div>
         ) : (
-          visibleTracks.map((track) => (
+          rawTracks.map((track) => (
             <TrackCard
               key={track.id}
               track={track}

@@ -102,6 +102,22 @@ export function templateById(id: string | null | undefined): GameTemplate {
   return GAME_TEMPLATES.find((t) => t.id === resolvedId) ?? GAME_TEMPLATES[0];
 }
 
+/** Mode used for tracks with an unknown/missing template id (templateById fallback). */
+export const FALLBACK_TEMPLATE_MODE: ChartMode = GAME_TEMPLATES[0].mode;
+
+/**
+ * Every template id (current templates + legacy aliases) that resolves to
+ * `mode` through `templateById`. Used by the server-side feed `mode` filter so
+ * SQL matches the client/chart lookup semantics.
+ */
+export function templateIdsForMode(mode: ChartMode): string[] {
+  const ids = GAME_TEMPLATES.filter((t) => t.mode === mode).map((t) => t.id);
+  for (const [alias, target] of Object.entries(LEGACY_TEMPLATE_ALIASES)) {
+    if (templateById(target).mode === mode) ids.push(alias);
+  }
+  return ids;
+}
+
 export function isValidTemplateId(id: string): boolean {
   return GAME_TEMPLATES.some((t) => t.id === id) || id in LEGACY_TEMPLATE_ALIASES;
 }

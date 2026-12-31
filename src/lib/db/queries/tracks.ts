@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike, inArray, lte, notInArray, or, sql } from "drizzle-orm";
 import { db } from "../client";
 import { trackLikes } from "../schema/track-likes";
 import { tracks, type Track } from "../schema/tracks";
@@ -8,6 +8,15 @@ import {
   getMockTracks,
   previewMockEnabled,
 } from "@/lib/preview-mock";
+import { FALLBACK_TEMPLATE_MODE, templateIdsForMode } from "@/lib/game/templates";
+import type { ChartMode } from "@/lib/game/chart";
+import {
+  BPM_RANGES,
+  DIFFICULTY_RANGES,
+  filterAndSortTracks,
+  type FeedFilters,
+} from "@/lib/community/filter-tracks";
+import { clampFeedLimit, escapeLikePattern, FEED_MAX_LIMIT } from "@/lib/community/feed-query";
 
 export type TrackWithLike = Track & { liked: boolean };
 
@@ -53,15 +62,91 @@ export function stripTrackSecrets<
   return safe;
 }
 
-/** Public feed, newest first (hidden tracks are excluded). Optionally annotates the viewer's liked state. */
-export async function listTracks(opts: { viewerId?: string; limit?: number } = {}) {
-  if (previewMockEnabled()) return getMockTracks(opts.limit ?? 50);
-  const limit = Math.min(opts.limit ?? 50, 100);
+export interface QueryTracksOptions extends Partial<FeedFilters> {
+  viewerId?: string;
+  limit?: number;
+}
+
+const CHART_MODES: readonly ChartMode[] = ["lane", "trackless", "ring"];
+
+/**
+ * SQL counterpart of `filterAndSortTracks`: visibility + mode/difficulty/bpm
+ * ranges + literal keyword match on title / artist / tags.
+ */
+function buildFeedWhere(filters: FeedFilters) {
+  const conditions = [eq(tracks.status, "visible")];
+
+  if (filters.mode !== "all") {
+    const ids = templateIdsForMode(filters.mode);
+    if (filters.mode === FALLBACK_TEMPLATE_MODE) {
+      // Unknown/missing template ids resolve to the default template (lane).
+      const known = CHART_MODES.flatMap((mode) => templateIdsForMode(mode));
+      conditions.push(
+        or(inArray(tracks.templateId, ids), notInArray(tracks.templateId, known))!
+      );
+    } else {
+      conditions.push(inArray(tracks.templateId, ids));
+    }
+  }
+
+  if (filters.difficulty !== "all") {
+    const [min, max] = DIFFICULTY_RANGES[filters.difficulty];
+    conditions.push(gte(tracks.difficulty, min), lte(tracks.difficulty, max));
+  }
+
+  if (filters.bpm !== "all") {
+    const [min, max] = BPM_RANGES[filters.bpm];
+    conditions.push(gte(tracks.bpm, min), lte(tracks.bpm, max));
+  }
+
+  const keyword = filters.keyword.trim();
+  if (keyword) {
+    const pattern = `%${escapeLikePattern(keyword)}%`;
+    conditions.push(
+      or(
+        ilike(tracks.title, pattern),
+        ilike(tracks.artist, pattern),
+        sql`array_to_string(${tracks.tags}, ' ') ILIKE ${pattern}`
+      )!
+    );
+  }
+
+  return and(...conditions);
+}
+
+/**
+ * Server-side community feed query: filters & sorts in the database over all
+ * visible tracks (not just the newest page), then returns the page plus the
+ * total number of matching tracks for the UI counter.
+ */
+export async function queryTracks(
+  opts: QueryTracksOptions = {}
+): Promise<{ tracks: TrackWithLike[]; total: number }> {
+  const filters: FeedFilters = {
+    sort: opts.sort ?? "latest",
+    mode: opts.mode ?? "all",
+    difficulty: opts.difficulty ?? "all",
+    bpm: opts.bpm ?? "all",
+    keyword: opts.keyword ?? "",
+  };
+  const limit = clampFeedLimit(opts.limit);
+
+  if (previewMockEnabled()) {
+    const matched = filterAndSortTracks(getMockTracks(FEED_MAX_LIMIT), filters);
+    return { tracks: matched.slice(0, limit), total: matched.length };
+  }
+
+  const where = buildFeedWhere(filters);
+  const [countRow] = await db.select({ value: count() }).from(tracks).where(where);
+  const orderBy =
+    filters.sort === "hot"
+      ? [desc(tracks.likesCount), desc(tracks.createdAt)]
+      : [desc(tracks.createdAt), desc(tracks.id)];
   const rows = await db
     .select(baseSelect)
     .from(tracks)
-    .where(eq(tracks.status, "visible"))
-    .orderBy(desc(tracks.createdAt))
+    .where(where)
+    .orderBy(...orderBy)
     .limit(limit);
 
   const likedSet = new Set<string>();
@@ -74,7 +159,18 @@ export async function listTracks(opts: { viewerId?: string; limit?: number } = {
       );
     liked.forEach((l) => likedSet.add(l.trackId));
   }
-  return rows.map((r) => ({ ...r, liked: likedSet.has(r.id) })) satisfies TrackWithLike[];
+  return {
+    tracks: rows.map((r) => ({ ...r, liked: likedSet.has(r.id) })) satisfies TrackWithLike[],
+    total: Number(countRow?.value ?? 0),
+  };
+}
+
+/**
+ * Public feed rows (newest first by default). Thin wrapper over `queryTracks`
+ * kept for callers that only need the list (MCP list_tracks, internal helpers).
+ */
+export async function listTracks(opts: QueryTracksOptions = {}): Promise<TrackWithLike[]> {
+  return (await queryTracks(opts)).tracks;
 }
 
 /**

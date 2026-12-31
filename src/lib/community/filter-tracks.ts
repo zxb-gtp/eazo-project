@@ -26,6 +26,16 @@ export const DEFAULT_FILTERS: FeedFilters = {
   keyword: "",
 };
 
+/** 是否存在除排序外的生效筛选条件（用于「筛选中」提示与空态区分）。 */
+export function hasActiveFeedFilters(filters: FeedFilters): boolean {
+  return (
+    filters.mode !== "all" ||
+    filters.difficulty !== "all" ||
+    filters.bpm !== "all" ||
+    filters.keyword.trim().length > 0
+  );
+}
+
 /** 难度闭区间 [min, max]。 */
 export const DIFFICULTY_RANGES: Record<RangeKey, readonly [number, number]> = {
   all: [1, 12],

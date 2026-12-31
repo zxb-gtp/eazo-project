@@ -2,6 +2,8 @@ import { request } from "./request";
 import type { TrackWithLike } from "@/lib/db/queries/tracks";
 import type { Track } from "@/lib/db/schema/tracks";
 import type { ReportReason } from "@/lib/moderation/moderation";
+import type { FeedFilters } from "@/lib/community/filter-tracks";
+import { feedQueryString } from "@/lib/community/feed-query";
 
 export interface PublishTrackInput {
   title: string;
@@ -18,11 +20,32 @@ export interface PublishTrackInput {
   generationJobId?: string;
 }
 
-export async function fetchTracks(limit = 50): Promise<TrackWithLike[]> {
-  const res = await request(`/api/tracks?limit=${limit}`, { method: "GET" });
+export interface FetchTracksPageOptions {
+  filters?: Partial<FeedFilters>;
+  limit?: number;
+}
+
+export interface TracksPage {
+  tracks: TrackWithLike[];
+  /** Total visible tracks matching the filters (may exceed `tracks.length`). */
+  total: number;
+}
+
+/** Fetches one server-filtered/sorted feed page plus the total match count. */
+export async function fetchTracksPage(opts: FetchTracksPageOptions = {}): Promise<TracksPage> {
+  const qs = feedQueryString(opts.filters ?? {}, opts.limit);
+  const res = await request(`/api/tracks${qs ? `?${qs}` : ""}`, { method: "GET" });
   if (!res.ok) throw new Error("feed_unavailable");
-  const body = (await res.json()) as { ok: boolean; tracks: TrackWithLike[] };
-  return body.tracks;
+  const body = (await res.json()) as { ok: boolean; tracks: TrackWithLike[]; total?: number };
+  return {
+    tracks: body.tracks,
+    total: typeof body.total === "number" ? body.total : body.tracks.length,
+  };
+}
+
+/** Fetches the newest tracks (kept for callers that only need the list, e.g. remix preload). */
+export async function fetchTracks(limit = 50): Promise<TrackWithLike[]> {
+  return (await fetchTracksPage({ limit })).tracks;
 }
 
 export async function publishTrack(input: PublishTrackInput): Promise<Track> {
