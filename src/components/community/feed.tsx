@@ -18,7 +18,7 @@ import { FeedFiltersPanel } from "./feed-filters";
 import { FeedToolbar } from "./feed-toolbar";
 import { TrackCard } from "./track-card";
 
-const FEED_PAGE_LIMIT = 50;
+const FEED_PAGE_LIMIT = 20;
 const KEYWORD_DEBOUNCE_MS = 250;
 
 /**
@@ -35,6 +35,10 @@ export function Feed() {
   const user = useEazo((s) => s.auth.user);
   const [rawTracks, setRawTracks] = useState<TrackWithLike[] | null>(null);
   const [total, setTotal] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
   const [filters, setFilters] = useState<FeedFilters>(DEFAULT_FILTERS);
   const [appliedFilters, setAppliedFilters] = useState<FeedFilters>(DEFAULT_FILTERS);
   const [error, setError] = useState(false);
@@ -45,34 +49,44 @@ export function Feed() {
   const feedRef = useRef<HTMLDivElement>(null);
   const keywordRef = useRef(filters.keyword);
   const hasDataRef = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const requestSeqRef = useRef(0);
 
   // Runs on mount, whenever filters change (keyword typing is debounced) and
   // on explicit retry / reload after a failed like toggle.
   useEffect(() => {
     let cancelled = false;
+    const seq = ++requestSeqRef.current;
+    loadingMoreRef.current = false;
     const keywordChanged = keywordRef.current !== filters.keyword;
     keywordRef.current = filters.keyword;
     const delay = keywordChanged ? KEYWORD_DEBOUNCE_MS : 0;
 
     const timer = window.setTimeout(async () => {
       setRefreshing(true);
+      setLoadingMore(false);
+      setLoadMoreError(false);
+      setNextCursor(null);
+      setHasMore(false);
       try {
         const page = await fetchTracksPage({ filters, limit: FEED_PAGE_LIMIT });
-        if (cancelled) return;
+        if (cancelled || seq !== requestSeqRef.current) return;
         hasDataRef.current = true;
         setRawTracks(page.tracks);
         setTotal(page.total);
+        setNextCursor(page.nextCursor);
+        setHasMore(page.hasMore);
         setAppliedFilters(filters);
         setError(false);
       } catch {
-        if (cancelled) return;
+        if (cancelled || seq !== requestSeqRef.current) return;
         if (hasDataRef.current) {
           toast.error(t("feed.loadFailed"));
         } else {
           setError(true);
         }
       } finally {
-        if (!cancelled) setRefreshing(false);
+        if (!cancelled && seq === requestSeqRef.current) setRefreshing(false);
       }
     }, delay);
 
@@ -81,6 +95,57 @@ export function Feed() {
       window.clearTimeout(timer);
     };
   }, [filters, reloadNonce, t]);
+
+  /** Appends the next keyset page (deduplicated by track id). Never wipes page 1. */
+  const loadMore = useCallback(async () => {
+    if (
+      loadingMoreRef.current ||
+      !hasMore ||
+      !nextCursor ||
+      rawTracks === null ||
+      error ||
+      filters !== appliedFilters
+    ) {
+      return;
+    }
+    const seq = requestSeqRef.current;
+    const cursor = nextCursor;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    setLoadMoreError(false);
+    try {
+      const page = await fetchTracksPage({ filters, limit: FEED_PAGE_LIMIT, cursor });
+      if (seq !== requestSeqRef.current) return;
+      setRawTracks((prev) => {
+        const base = prev ?? [];
+        const seen = new Set(base.map((tr) => tr.id));
+        const extra = page.tracks.filter((tr) => !seen.has(tr.id));
+        return extra.length ? [...base, ...extra] : base;
+      });
+      setTotal(page.total);
+      setNextCursor(page.nextCursor);
+      setHasMore(page.hasMore);
+    } catch {
+      if (seq === requestSeqRef.current) setLoadMoreError(true);
+    } finally {
+      if (seq === requestSeqRef.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [appliedFilters, error, filters, hasMore, nextCursor, rawTracks]);
+
+  /** Prefetch next page while the user is within ~2 cards of the end. */
+  const handleFeedScroll = useCallback(
+    (el: HTMLDivElement) => {
+      if (!hasMore || loadingMoreRef.current || error) return;
+      const distanceToEnd = el.scrollHeight - el.scrollTop - el.clientHeight;
+      if (distanceToEnd <= el.clientHeight * 2) {
+        void loadMore();
+      }
+    },
+    [error, hasMore, loadMore]
+  );
 
   const scrollFeedToTop = useCallback(() => {
     feedRef.current?.scrollTo({ top: 0 });
@@ -254,6 +319,7 @@ export function Feed() {
       <div
         ref={feedRef}
         aria-busy={refreshing}
+        onScroll={(e) => handleFeedScroll(e.currentTarget)}
         className="feed h-full snap-y snap-mandatory overflow-y-auto scrollbar-none"
         data-el="community-feed"
       >
@@ -290,6 +356,34 @@ export function Feed() {
           ))
         )}
       </div>
+
+      {(loadingMore || loadMoreError || hasMore) && (
+        <div className="pointer-events-none absolute bottom-[max(86px,calc(env(safe-area-inset-bottom)+76px))] left-0 right-0 z-[9] flex justify-center">
+          {loadingMore ? (
+            <span
+              role="status"
+              className="inline-flex min-h-9 items-center rounded-full border border-[var(--line)] bg-[rgba(20,21,16,.82)] px-3.5 text-[12px] font-semibold text-[var(--ink)] backdrop-blur-xl"
+              data-el="feed-loading-more"
+            >
+              {t("feed.loadingMore")}
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void loadMore()}
+              className={`pointer-events-auto inline-flex min-h-9 items-center rounded-full border px-3.5 text-[12px] font-semibold backdrop-blur-xl ${
+                loadMoreError
+                  ? "border-[rgba(230,0,18,.65)] bg-[rgba(60,14,18,.88)] text-[var(--ink)]"
+                  : "border-[var(--line)] bg-[rgba(20,21,16,.72)] text-[var(--muted)]"
+              }`}
+              data-el="feed-load-more"
+              data-load-more-state={loadMoreError ? "error" : "ready"}
+            >
+              {loadMoreError ? t("feed.loadMoreFailed") : t("feed.loadMore")}
+            </button>
+          )}
+        </div>
+      )}
 
       {reportTrackId && (
         <ReportTrackDialog

@@ -477,6 +477,16 @@ export function Studio() {
     queueMicrotask(() => void refreshQuota());
   }, [refreshQuota]);
 
+  // Bring the error panel (and its retry / local-synth buttons) into view above
+  // the sticky action bar so users do not have to hunt for them after a failure.
+  useEffect(() => {
+    if (genState !== "error" || !jobError) return;
+    const timer = setTimeout(() => {
+      document.querySelector('[data-el="generation-error"]')?.scrollIntoView({ block: "center" });
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [genState, jobError]);
+
   // In-app completion reminder: fetch jobs that finished while the user was
   // away (unacknowledged results) on mount and whenever the page becomes visible.
   useEffect(() => {
@@ -1445,11 +1455,11 @@ export function Studio() {
 
           {/* Sticky action bar: pinned 12px above the bottom Tab bar, 56px tall, two 44px buttons. */}
           <div className="sticky z-20 mt-4" style={{ bottom: TAB_BAR_OFFSET }} data-el="studio-action-bar-wrap">
-            {!pending && (
+            {!pending && genState !== "error" && (
               <p
                 id="studio-publish-hint"
                 role="status"
-                className="mb-1.5 text-center text-[12px] font-bold text-[var(--accent)]"
+                className="pointer-events-none mb-1.5 text-center text-[12px] font-bold text-[var(--accent)]"
               >
                 {t("create.needGenerate")}
               </p>

@@ -93,12 +93,49 @@ export function filterAndSortTracks(
     return true;
   });
 
-  return filtered.sort((a, b) => {
-    const byTime = timeOf(b.createdAt) - timeOf(a.createdAt);
-    if (filters.sort === "hot") {
-      const byLikes = b.likesCount - a.likesCount;
-      return byLikes !== 0 ? byLikes : byTime;
-    }
-    return byTime;
-  });
+  return filtered.sort((a, b) => compareFeedOrder(filters.sort, a, b));
+}
+
+/**
+ * 与 SQL `ORDER BY` 一致的稳定排序比较器（降序；返回负数表示 a 排在 b 前面）：
+ * - latest：createdAt 降序 → id 降序；
+ * - hot：likesCount 降序 → createdAt 降序 → id 降序。
+ * 游标分页依赖唯一的 tie-breaker，避免同时间/同点赞作品跨页重复或漏项。
+ */
+export function compareFeedOrder(
+  sort: SortKey,
+  a: { id: string; createdAt: Date | string; likesCount: number },
+  b: { id: string; createdAt: Date | string; likesCount: number }
+): number {
+  const byTime = timeOf(b.createdAt) - timeOf(a.createdAt);
+  if (sort === "hot") {
+    const byLikes = b.likesCount - a.likesCount;
+    if (byLikes !== 0) return byLikes;
+    if (byTime !== 0) return byTime;
+    return compareIdDesc(a.id, b.id);
+  }
+  if (byTime !== 0) return byTime;
+  return compareIdDesc(a.id, b.id);
+}
+
+/** True if `item` sorts strictly after the given cursor position for `sort`. */
+export function isAfterFeedCursor(
+  sort: SortKey,
+  item: { id: string; createdAt: Date | string; likesCount: number },
+  cursor: { createdAtMs: number; likesCount: number; id: string }
+): boolean {
+  if (sort === "hot" && item.likesCount !== cursor.likesCount) {
+    return item.likesCount < cursor.likesCount;
+  }
+  const ms = timeOf(item.createdAt);
+  if (ms !== cursor.createdAtMs) return ms < cursor.createdAtMs;
+  return compareIdDesc(item.id, cursor.id) > 0;
+}
+
+function compareIdDesc(aId: string, bId: string): number {
+  const a = aId.toLowerCase();
+  const b = bId.toLowerCase();
+  if (a < b) return 1;
+  if (a > b) return -1;
+  return 0;
 }

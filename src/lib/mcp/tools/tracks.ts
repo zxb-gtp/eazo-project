@@ -4,9 +4,10 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   getTrackById,
   listMyTracks,
-  listTracks,
+  queryTracks,
 } from "@/lib/db/queries/tracks";
 import type { Track } from "@/lib/db/schema/tracks";
+import { decodeFeedCursor, FEED_KEYWORD_MAX_LENGTH } from "@/lib/community/feed-query";
 
 /** 列表摘要：裁剪掉 liked / prompt / seed 等无关字段。 */
 export interface TrackSummary {
@@ -78,6 +79,45 @@ function errorResult(text: string): CallToolResult {
   };
 }
 
+export const LIST_TRACKS_INPUT_SCHEMA = {
+  sort: z
+    .enum(["latest", "hot"])
+    .default("latest")
+    .describe("排序：latest 最新（默认）/ hot 最热"),
+  mode: z
+    .enum(["all", "lane", "trackless", "ring"])
+    .default("all")
+    .describe("表现模式：all 全部（默认）/ lane 有轨 / trackless 无轨 / ring 圆盘"),
+  difficulty: z
+    .enum(["all", "low", "mid", "high"])
+    .default("all")
+    .describe("难度区间：all 全部（默认）/ low 1-4 / mid 5-8 / high 9-12"),
+  bpm: z
+    .enum(["all", "low", "mid", "high"])
+    .default("all")
+    .describe("BPM 区间：all 全部（默认）/ low <100 / mid 100-139 / high ≥140"),
+  q: z
+    .string()
+    .trim()
+    .max(FEED_KEYWORD_MAX_LENGTH)
+    .optional()
+    .describe(`搜索关键词（匹配标题/作者/标签，最长 ${FEED_KEYWORD_MAX_LENGTH} 字符），可选`),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .default(10)
+    .describe("每页返回条数 1-50，默认 10"),
+  cursor: z
+    .string()
+    .max(512)
+    .optional()
+    .describe("上一页返回的 nextCursor 用于翻页（需与 sort 一致）；省略表示第一页"),
+};
+
+export const listTracksInputObjectSchema = z.object(LIST_TRACKS_INPUT_SCHEMA);
+
 /**
  * 注册三个只读作品工具。
  *
@@ -89,22 +129,32 @@ export function registerReadOnlyTrackTools(server: McpServer, userId: string): v
     "list_tracks",
     {
       title: "列出广场作品",
-      description: "列出社区广场最新作品摘要。只读，不修改任何数据。",
-      inputSchema: {
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .max(50)
-          .default(10)
-          .describe("返回条数 1-50，默认 10"),
-      },
+      description:
+        "列出社区广场公开作品摘要，支持排序（sort）、表现模式（mode）、难度（difficulty）、BPM（bpm）、关键词（q）筛选与游标分页（cursor）。只读，不修改任何数据。",
+      inputSchema: LIST_TRACKS_INPUT_SCHEMA,
     },
-    async ({ limit }) => {
+    async ({ sort, mode, difficulty, bpm, q, limit, cursor }) => {
       try {
-        const tracks = await listTracks({ limit });
-        const summaries = tracks.map(toSummary);
-        return jsonResult({ tracks: summaries, count: summaries.length });
+        if (cursor && !decodeFeedCursor(cursor, sort)) {
+          return errorResult("无效的 cursor：请传入上一页返回的 nextCursor，且保持 sort 不变");
+        }
+        const page = await queryTracks({
+          sort,
+          mode,
+          difficulty,
+          bpm,
+          keyword: q ?? "",
+          limit,
+          cursor: cursor ?? null,
+        });
+        const summaries = page.tracks.map(toSummary);
+        return jsonResult({
+          tracks: summaries,
+          count: summaries.length,
+          total: page.total,
+          nextCursor: page.nextCursor,
+          hasMore: page.hasMore,
+        });
       } catch (err) {
         console.error("[mcp] list_tracks failed", err);
         return errorResult("列出作品失败");

@@ -3,14 +3,18 @@ import assert from "node:assert/strict";
 import {
   BPM_RANGES,
   DEFAULT_FILTERS,
+  compareFeedOrder,
   filterAndSortTracks,
   hasActiveFeedFilters,
+  isAfterFeedCursor,
   type FeedFilters,
 } from "./filter-tracks";
 import {
   FEED_DEFAULT_LIMIT,
   FEED_MAX_LIMIT,
   clampFeedLimit,
+  decodeFeedCursor,
+  encodeFeedCursor,
   escapeLikePattern,
   feedQueryString,
   parseFeedQuery,
@@ -21,7 +25,7 @@ import type { TrackWithLike } from "@/lib/db/queries/tracks";
 test("parseFeedQuery applies defaults when no params are present", () => {
   assert.deepEqual(parseFeedQuery(new URLSearchParams("")), {
     ok: true,
-    query: { ...DEFAULT_FILTERS, limit: FEED_DEFAULT_LIMIT },
+    query: { ...DEFAULT_FILTERS, limit: FEED_DEFAULT_LIMIT, cursor: null },
   });
   assert.equal(hasActiveFeedFilters(DEFAULT_FILTERS), false);
   assert.equal(hasActiveFeedFilters({ ...DEFAULT_FILTERS, sort: "hot" }), false);
@@ -43,6 +47,7 @@ test("parseFeedQuery reads valid filter params and trims the keyword", () => {
       bpm: "high",
       keyword: "霓虹",
       limit: 20,
+      cursor: null,
     },
   });
 });
@@ -95,7 +100,7 @@ test("feedQueryString omits defaults and round-trips through parseFeedQuery", ()
   const parsed = parseFeedQuery(new URLSearchParams(qs));
   assert.deepEqual(parsed, {
     ok: true,
-    query: { ...filters, keyword: "霓虹 100%", limit: 30 },
+    query: { ...filters, keyword: "霓虹 100%", limit: 30, cursor: null },
   });
 });
 
@@ -168,7 +173,8 @@ test("filterAndSortTracks matches keyword on title, artist and tags case-insensi
   assert.deepEqual(pick("neon"), ["1"]);
   assert.deepEqual(pick("ghost"), ["2"]);
   assert.deepEqual(pick("citypop"), ["3"]);
-  assert.deepEqual(pick("  "), ["1", "2", "3", "4"]);
+  // Same createdAt falls back to deterministic id DESC, matching SQL ORDER BY.
+  assert.deepEqual(pick("  "), ["4", "3", "2", "1"]);
 });
 
 test("filterAndSortTracks applies mode, difficulty and bpm ranges like the SQL feed", () => {
@@ -219,5 +225,77 @@ test("BPM range bounds stay inside PostgreSQL int4 range for SQL binds", () => {
   for (const [min, max] of Object.values(BPM_RANGES)) {
     assert.ok(Number.isInteger(min) && Number.isInteger(max));
     assert.ok(min >= 0 && max <= PG_INT4_MAX, `range [${min}, ${max}] exceeds int4`);
+  }
+});
+
+test("keyset cursor codec round-trips and rejects tampered, non-uuid or sort-mismatched cursors", () => {
+  const item = track({
+    id: "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+    createdAt: new Date("2026-12-25T10:20:30.456Z"),
+    likesCount: 42,
+  });
+  const encoded = encodeFeedCursor(item, "hot");
+  assert.match(encoded, /^[A-Za-z0-9_-]+$/);
+  assert.deepEqual(decodeFeedCursor(encoded, "hot"), {
+    sort: "hot",
+    createdAtMs: Date.parse("2026-12-25T10:20:30.456Z"),
+    likesCount: 42,
+    id: "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+  });
+  assert.equal(decodeFeedCursor(encoded, "latest"), null); // sort mismatch
+  assert.equal(decodeFeedCursor("not-base64-!!!", "hot"), null);
+  assert.equal(decodeFeedCursor("a".repeat(600), "hot"), null);
+  const badUuid = btoa(
+    JSON.stringify({ v: 1, s: "hot", t: 1, l: 1, i: "1); drop table tracks;--" })
+  )
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+  assert.equal(decodeFeedCursor(badUuid, "hot"), null);
+
+  // parseFeedQuery rejects invalid cursor with invalid_cursor and round-trips valid cursor.
+  const parsedOk = parseFeedQuery(new URLSearchParams(`sort=hot&cursor=${encoded}`));
+  assert.deepEqual(parsedOk, {
+    ok: true,
+    query: { ...DEFAULT_FILTERS, sort: "hot", cursor: encoded, limit: FEED_DEFAULT_LIMIT },
+  });
+  assert.deepEqual(parseFeedQuery(new URLSearchParams("cursor=garbage")), {
+    ok: false,
+    error: "invalid_cursor",
+  });
+  assert.deepEqual(parseFeedQuery(new URLSearchParams(`sort=latest&cursor=${encoded}`)), {
+    ok: false,
+    error: "invalid_cursor",
+  });
+  const qs = feedQueryString({ sort: "hot" }, 20, encoded);
+  assert.deepEqual(parseFeedQuery(new URLSearchParams(qs)), {
+    ok: true,
+    query: { ...parsedOk.query, limit: 20 },
+  });
+});
+
+test("isAfterFeedCursor and compareFeedOrder paginate without duplicates or gaps including ties", () => {
+  const sameTime = new Date("2026-12-25T00:00:00.000Z");
+  const rows = [
+    track({ id: "00000000-0000-4000-8000-000000000001", likesCount: 10, createdAt: sameTime }),
+    track({ id: "00000000-0000-4000-8000-000000000002", likesCount: 10, createdAt: sameTime }),
+    track({ id: "00000000-0000-4000-8000-000000000003", likesCount: 10, createdAt: sameTime }),
+    track({ id: "00000000-0000-4000-8000-000000000004", likesCount: 5, createdAt: sameTime }),
+  ];
+  for (const sort of ["hot", "latest"] as const) {
+    const ordered = [...rows].sort((a, b) => compareFeedOrder(sort, a, b));
+    const collected: string[] = [];
+    let cursor: ReturnType<typeof decodeFeedCursor> = null;
+    while (true) {
+      const remaining = cursor ? ordered.filter((t) => isAfterFeedCursor(sort, t, cursor!)) : ordered;
+      const page = remaining.slice(0, 2);
+      if (!page.length) break;
+      collected.push(...page.map((t) => t.id));
+      if (remaining.length <= 2) break;
+      const last = page[page.length - 1];
+      cursor = decodeFeedCursor(encodeFeedCursor(last, sort), sort);
+    }
+    assert.deepEqual(collected, ordered.map((t) => t.id));
+    assert.equal(new Set(collected).size, ordered.length);
   }
 });

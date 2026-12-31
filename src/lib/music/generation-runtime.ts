@@ -1,3 +1,4 @@
+import { drizzleCircuitBreakerStore } from "@/lib/db/queries/provider-circuit-breaker";
 import {
   acknowledgeGenerationResults,
   countQuotaGenerationJobs,
@@ -24,7 +25,7 @@ import {
   type GenerationRuntimeConfig,
   type GenerationStore,
 } from "./generation-service";
-import { ProviderCircuitBreaker } from "./provider-circuit-breaker";
+import { PostgresCircuitBreaker } from "./provider-circuit-breaker";
 import { createSweepThrottle, type SweepThrottle } from "./sweep-scheduler";
 
 export const drizzleGenerationStore: GenerationStore = {
@@ -40,26 +41,28 @@ export const drizzleGenerationStore: GenerationStore = {
   costSummarySince: getGenerationCostSummarySince,
 };
 
-let processCircuitBreaker: { key: string; breaker: ProviderCircuitBreaker } | null = null;
+let sharedCircuitBreaker: { key: string; breaker: PostgresCircuitBreaker } | null = null;
 
 /**
- * One circuit breaker per server process: `getGenerationService()` creates a
- * new service per request, so breaker state must live at module scope to
- * actually short-circuit paid calls across requests. Multi-instance
- * deployments keep independent breakers per instance (see docs).
+ * Database-backed circuit breaker shared across all server instances connected
+ * to the same DATABASE_URL (including Serverless / multi-instance deployments).
+ * `getGenerationService()` creates a new service per request, so the stateless
+ * breaker wrapper (backed by Postgres) lives at module scope.
  */
-function getProcessProviderBreaker(config: GenerationRuntimeConfig): ProviderCircuitBreaker {
+function getSharedProviderBreaker(config: GenerationRuntimeConfig): PostgresCircuitBreaker {
   const key = `${config.breakerFailureThreshold}:${config.breakerCooldownMs}`;
-  if (!processCircuitBreaker || processCircuitBreaker.key !== key) {
-    processCircuitBreaker = {
+  if (!sharedCircuitBreaker || sharedCircuitBreaker.key !== key) {
+    sharedCircuitBreaker = {
       key,
-      breaker: new ProviderCircuitBreaker({
+      breaker: new PostgresCircuitBreaker({
+        store: drizzleCircuitBreakerStore,
+        provider: "happyshrimp",
         failureThreshold: config.breakerFailureThreshold,
         cooldownMs: config.breakerCooldownMs,
       }),
     };
   }
-  return processCircuitBreaker.breaker;
+  return sharedCircuitBreaker.breaker;
 }
 
 /** Builds the production service; throws GenerationServiceError when provider config is missing. */
@@ -85,7 +88,7 @@ export function getGenerationService(
     client,
     storage: getAudioStorage(env),
     config,
-    providerBreaker: getProcessProviderBreaker(config),
+    providerBreaker: getSharedProviderBreaker(config),
     alertNotifier: createCostAlertNotifier({ webhookUrl: env.COST_ALERT_WEBHOOK_URL }),
   });
 }

@@ -28,7 +28,7 @@ import {
 import { parseAudioDurationMs, type AudioFormat } from "./audio-duration";
 import { sanitizeLyrics, sanitizeTimedLyrics } from "./lyrics";
 import { SignedUrlCache } from "./signed-url-cache";
-import { ProviderCircuitBreaker } from "./provider-circuit-breaker";
+import { ProviderCircuitBreaker, type CircuitBreaker } from "./provider-circuit-breaker";
 import {
   createCostAlertNotifier,
   evaluateDailyCostAlert,
@@ -314,7 +314,7 @@ export interface GenerationDeps {
   userNotifier?: UserNotifier;
   signedUrlCache?: SignedUrlCache;
   /** Shared across service instances on one server process to actually trip the circuit. */
-  providerBreaker?: ProviderCircuitBreaker;
+  providerBreaker?: CircuitBreaker;
   /** Injectable retry delay for tests; defaults to setTimeout. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -339,7 +339,7 @@ export class GenerationService {
   private readonly alertNotifier: CostAlertNotifier;
   private readonly userNotifier: UserNotifier;
   private readonly signedUrlCache: SignedUrlCache;
-  private readonly providerBreaker: ProviderCircuitBreaker;
+  private readonly providerBreaker: CircuitBreaker;
   private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(deps: GenerationDeps) {
@@ -517,7 +517,7 @@ export class GenerationService {
   ): Promise<SubmitCreateTaskResult> {
     const client = this.requireClient();
     const acquiredAt = this.now();
-    if (!this.providerBreaker.tryAcquire(acquiredAt)) {
+    if (!(await this.providerBreaker.tryAcquire(acquiredAt))) {
       return {
         ok: false,
         error: new HappyShrimpError({
@@ -538,21 +538,21 @@ export class GenerationService {
           makeInstrumental,
           enableAigcWatermark: true,
         });
-        this.providerBreaker.recordSuccess();
+        await this.providerBreaker.recordSuccess(this.now());
         return { ok: true, taskId: result.taskId, status: result.status, attempts };
       } catch (error) {
         lastError = error;
         if (error instanceof HappyShrimpError && isProviderCircuitFailure(error)) {
-          this.providerBreaker.recordFailure(this.now());
+          await this.providerBreaker.recordFailure(this.now());
         } else {
           // Provider answered (request-level error) or failed in a non-circuit way.
-          this.providerBreaker.recordSuccess();
+          await this.providerBreaker.recordSuccess(this.now());
         }
         if (
           attempts < HAPPYSHRIMP_MAX_ATTEMPTS &&
           error instanceof HappyShrimpError &&
           isRetryableCreateError(error) &&
-          !this.providerBreaker.isBlocked(this.now())
+          !(await this.providerBreaker.isBlocked(this.now()))
         ) {
           const delayMs = createRetryDelayMs(attempts, this.config.createRetryBaseDelayMs);
           if (delayMs > 0) await this.sleep(delayMs);

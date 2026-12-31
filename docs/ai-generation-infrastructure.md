@@ -1,6 +1,6 @@
 # AI 音乐生成：存储与数据库决策
 
-> 日期：2026-12-31｜对应 PRD v1.2、迁移 `0002_ai_generation_jobs.sql`、`0003_ai_generation_workflow.sql`
+> 日期：2026-12-31｜对应 PRD v1.2、迁移 `0002_ai_generation_jobs.sql`、`0003_ai_generation_workflow.sql`（另有治理 `0004` 与共享熔断 `0005`）
 
 ## 决策
 
@@ -34,12 +34,13 @@ Eazo 运行时只需要平台已有的 `EAZO_APP_ID`；API 基地址取 `EAZO_PL
 
 ## 数据库与迁移
 
-- 表结构与迁移：`src/lib/db/schema/generation-jobs.ts`、`tracks.ts` 扩展、`src/lib/db/migrations/0002_ai_generation_jobs.sql`、`0003_ai_generation_workflow.sql`（`generation_jobs` 新增 `lyrics` / `timed_lyrics` / `duration_retry_count` / `result_acknowledged_at`，`tracks` 新增 `lyrics` / `timed_lyrics`）。
-- 迁移脚本会依次读取 `.env.local`、`.env`，也直接读取进程环境变量（部署环境由平台注入 `DATABASE_URL`）。
-- 执行命令（二选一）：
-  - `bun run db:migrate`
-  - `npm run db:migrate:node`（等价于 `node --import tsx src/lib/db/migrate.ts`）
-- 本地当前状态（2026-12-31 更新）：已在本机装好便携版 PostgreSQL 16.16（`%LOCALAPPDATA%\neon-pg`，`127.0.0.1:55432/neon`），`.env.local` 已写入对应 `DATABASE_URL`；`0002` / `0003` / `0004` 已在该本地库执行成功（`npm run db:migrate:node`）。`.env.local` 仍保留 `EAZO_LOCAL_PREVIEW_MOCK=1` 用于无登录预览，做真实库 API 验证时临时以环境变量 `EAZO_LOCAL_PREVIEW_MOCK=0` 启动。部署到 Eazo 后仍需在有平台 `DATABASE_URL` 的运行时执行迁移命令（或在发布流程里执行），确认 `generation_jobs` 表与 `tracks` 新列存在后再开启 AI 生成。
+- 表结构与迁移：`src/lib/db/schema/generation-jobs.ts`、`tracks.ts` 扩展、`src/lib/db/migrations/0002_ai_generation_jobs.sql`、`0003_ai_generation_workflow.sql`（`generation_jobs` 新增 `lyrics` / `timed_lyrics` / `duration_retry_count` / `result_acknowledged_at`，`tracks` 新增 `lyrics` / `timed_lyrics`）；后续迁移 `0004_track_moderation.sql`（下架与举报治理）、`0005_provider_circuit_breaker.sql`（跨实例熔断状态表 `provider_circuit_breakers`）。
+- 迁移脚本会依次读取 `.env.local`、`.env`，也直接读取进程环境变量（dotenv 默认不覆盖已存在的进程 env，因此部署环境注入的 `DATABASE_URL` 优先生效）。
+- 执行与核验命令：
+  - 迁移：`bun run db:migrate` 或 `npm run db:migrate:node`（等价于 `node --import tsx src/lib/db/migrate.ts`，适合无 Bun 环境）。
+  - 核验：`npm run db:verify`（`node scripts/verify-db-migrations.mjs`）。只执行 SELECT，冒烟 SQL 在必定回滚的事务内运行，不打印密码（只打印 `host:port/database`）。8 项检查：迁移 sha256 与 `drizzle.__drizzle_migrations` 一致（覆盖磁盘全部迁移）、7 张业务表存在、`tracks`/`generation_jobs`/`track_reports`/`moderation_logs`/`provider_circuit_breakers` 关键列齐全、键集排序与 BPM `int4` 上界绑定冒烟。也可显式指定目标库：`$env:DATABASE_URL="postgresql://..."; npm run db:verify`（PowerShell）。
+- 本地当前状态（2026-12-31 更新）：本机便携版 PostgreSQL 16.16（`%LOCALAPPDATA%\neon-pg`，`127.0.0.1:55432/neon`）已应用 **`0000`–`0005` 全部 6 个迁移**，`npm run db:verify` **8/8 通过**；`.env.local` 保留 `EAZO_LOCAL_PREVIEW_MOCK=1` 供无登录预览，真实库 API 验证以进程环境 `EAZO_LOCAL_PREVIEW_MOCK=0` 覆盖启动（不改文件）。
+- **部署库状态（未完成，外部条件待满足）**：本机没有部署环境的 `DATABASE_URL`，尚未在部署库执行迁移与 `db:verify`。上线前必须在注入了部署 `DATABASE_URL` 的环境执行 `bun run db:migrate`（或 `npm run db:migrate:node`）+ `npm run db:verify`，确认 7 张表与 `provider_circuit_breakers` 等列就绪后再开放 AI 生成与共享熔断。
 
 ## 成本控制（只告警，不拦截）
 
@@ -52,15 +53,24 @@ Eazo 运行时只需要平台已有的 `EAZO_APP_ID`；API 基地址取 `EAZO_PL
   - `provider_insufficient_balance`：创建或查询阶段遇到余额不足（`critical`，同上海自然日去重）。
   - `finalize_retry_spike` / `poll_failure_spike`：单任务连续下载/上传失败达到 `GENERATION_FINALIZE_RETRY_ALERT_THRESHOLD`（默认 3）或连续查询失败达到 `GENERATION_POLL_FAILURE_THRESHOLD`。
   - 输出：stdout `[cost-alert] <type> {json}`；配置 `COST_ALERT_WEBHOOK_URL` 时额外 POST JSON（5s 超时，失败静默，不影响生成流程）。
-- P1 成本与稳定性护栏已落地（单用户在途并发上限、供应商熔断、存储/下载失败重试上限、create 重试退避，见下一节）；仍待确认/未实施：全站硬预算拦截（已确认只告警不做）、5xx `provider_unavailable` 自动重试一次的重复计费口径（现状保留，待产品拍板）。
+- P1 成本与稳定性护栏已落地（单用户在途并发上限、**跨实例共享**供应商熔断、存储/下载失败重试上限、create 重试退避，见下一节）；仍待确认/未实施：全站硬预算拦截（已确认只告警不做）、5xx `provider_unavailable` 自动重试一次的重复计费口径（现状保留，待产品拍板，见下方「V1 收尾验证与剩余项」）。
 
 ## P1 成本与稳定性护栏（2026-12-31）
 
 - **单用户在途并发上限**：`GENERATION_MAX_ACTIVE_PER_USER`（默认 2）。`reserveGenerationJob` 在同一 `pg_advisory_xact_lock` 事务里，先查 `clientRequestId` 重放（`reused`）、再查当日配额（`limit_reached`）、再统计该用户 `queued` / `generating` 行数，达到上限返回 `too_many_active`；`GenerationService.createJob` 映射为 HTTP 429 `too_many_active_jobs`（不插入任务、不扣配额、不调用供应商）；用户在途任务完成/失败/取消后自动释放名额；`GET /api/generations/quota` 结构不变。客户端 i18n 文案 `create.genError.too_many_active_jobs`（中英文）。
-- **create 重试退避**：可重试的 create 失败（仅 `rate_limited`、`provider_unavailable`，最多 `HAPPYSHRIMP_MAX_ATTEMPTS=2` 次）之间等待 `createRetryDelayMs(attempt, GENERATION_CREATE_RETRY_BASE_DELAY_MS)`（默认 500ms，指数增长、封顶 60s，设 0 可关闭）；`invalid_request` 等不可重试错误不等待；若失败已触发熔断，本次不再继续第二次尝试。**5xx 口径暂未改变**：HTTP 5xx 仍按 `provider_unavailable` 自动重试一次（可能重复计费），`provider_unreachable` / `invalid_response` 仍直接 `uncertain` 不重试，待产品确认是否把 5xx 也改成不自动重试。
-- **供应商熔断**：`src/lib/music/provider-circuit-breaker.ts`（`ProviderCircuitBreaker`，进程内状态机）：连续 `GENERATION_BREAKER_FAILURE_THRESHOLD`（默认 5）次供应商级 create 失败（`provider_unavailable` / `provider_unreachable` / `rate_limited`）后打开熔断 `GENERATION_BREAKER_COOLDOWN_MS`（默认 300000ms = 5 分钟）；打开期间 `submitCreateTask` 不调用供应商，`createJob` 返回 `failed` 任务（`errorCode=provider_circuit_open`、`attemptCount=0`、不消耗配额），时长重试的替换建任务遇到熔断同样直接失败；冷却结束后只放行一个半开探测，成功关闭并清零失败计数，失败重新打开一个冷却周期。`invalid_request` / `invalid_api_key` / `provider_forbidden` / `insufficient_balance` 等“供应商已应答”的错误不计入熔断。`generation-runtime.ts` 在模块级按阈值+冷却共享同一熔断器，避免每次请求新建 `GenerationService` 导致熔断失效。**边界**：仅进程内生效，多实例/Serverless 冷启动各自独立（未做数据库/Redis 共享熔断）；客户端 i18n `create.genError.provider_circuit_open`；重试结果映射到已有 `create.genError.*` 文案。
-- **存储/下载失败重试上限**：`GENERATION_FINALIZE_MAX_ATTEMPTS`（默认 5，建议 ≥ `GENERATION_FINALIZE_RETRY_ALERT_THRESHOLD`）。`recordTransientAudioFailure` 只累计 `providerStatus=SUCCEEDED` 之后的连续收尾失败；未达上限保持 `generating` 继续重试（不重复付费，`finalize_retry_spike` 仍在 `GENERATION_FINALIZE_RETRY_ALERT_THRESHOLD` 触发一次），达到上限则任务置 `failed`、`errorCode` 为 `AUDIO_STORAGE_FAILED_EXHAUSTED` / `AUDIO_DOWNLOAD_FAILED_EXHAUSTED`、写 `completedAt`、释放当日配额并触发一次 `generation_finished` 通知；失败后不再被 sweeper 扫描。新增同名中英文 i18n 文案。
-- **验证**：`npx tsx --test ...` 全量非 timing 回归 **88/88 通过**（新增 `src/lib/music/provider-circuit-breaker.test.ts` 4 项；`generation-service.test.ts` 新增 6 项：默认在途并发上限、create 退避、5xx 仍重试一次、退避公式、熔断打开/半开探测/恢复、收尾重试上限；`generation-workflow.test.ts` 新增并发在途上限 1 项，原有并发配额测试显式把 `maxActivePerUser` 提高到 5 以继续专测日配额）；`npx --no-install tsc --noEmit`、`npx --no-install eslint .`、`npx --no-install next build` 通过。**本地真实 PostgreSQL 16.16 验证**（`reserveGenerationJob` 直调，临时脚本已删除、测试用户与任务已清理）：首单/次单 `reserved`、第三单 `too_many_active` 且仅 2 行、达到上限时 `clientRequestId` 重放仍 `reused`、一单置 `failed` 后释放名额可再建、日配额先于在途上限检查（`limit_reached`）、5 个并发事务 `reserve` 得到 2 `reserved` + 3 `too_many_active` 且恰好 2 行（同时实测了原来未验证的 SQL 级并发互斥）。仍未验证：真实 Eazo 登录态下新错误文案展示、多实例部署下熔断的跨实例行为（当前设计即进程内）。
+- **create 重试退避**：可重试的 create 失败（仅 `rate_limited`、`provider_unavailable`，最多 `HAPPYSHRIMP_MAX_ATTEMPTS=2` 次）之间等待 `createRetryDelayMs(attempt, GENERATION_CREATE_RETRY_BASE_DELAY_MS)`（默认 500ms，指数增长、封顶 60s，设 0 可关闭）；`invalid_request` 等不可重试错误不等待；若失败已触发熔断，本次不再继续第二次尝试。**5xx 口径暂未改变**：HTTP 5xx 仍按 `provider_unavailable` 自动重试一次（可能重复计费），`provider_unreachable` / `invalid_response` 仍直接 `uncertain` 不自动重试，待产品确认是否把 5xx 也改成不自动重试（单测 `generation-service.test.ts` 明确守护当前「5xx 重试一次」契约，拍板后需同步修改该测试与文案）。
+- **供应商熔断（已升级为跨实例共享，不再是纯进程内）**：
+  - 抽象与实现：`src/lib/music/provider-circuit-breaker.ts` 定义 `CircuitBreaker` 接口（`isBlocked` / `tryAcquire` / `recordFailure` / `recordSuccess`，返回 `Awaitable`）、同步内存实现 `ProviderCircuitBreaker`（兜底与测试用）和异步 `PostgresCircuitBreaker`（委托 `CircuitBreakerStore` 端口）。数据库实现在 `src/lib/db/queries/provider-circuit-breaker.ts`（`drizzleCircuitBreakerStore`），表为 `provider_circuit_breakers`（迁移 `0005`，6 列：`provider` PK、`state`(`closed`/`open`/`half_open`)、`consecutive_failures`、`opened_until`、`probe_expires_at`、`updated_at`）。
+  - 规则不变：连续 `GENERATION_BREAKER_FAILURE_THRESHOLD`（默认 5）次供应商级 create 失败（`provider_unavailable` / `provider_unreachable` / `rate_limited`）打开熔断 `GENERATION_BREAKER_COOLDOWN_MS`（默认 300000ms = 5 分钟）；打开期间 `submitCreateTask` 不调用供应商，任务直接落 `failed`（`errorCode=provider_circuit_open`、`attemptCount=0`、`costEstimate=0`、不消耗当日配额），时长重试的替换建任务遇到熔断同样直接失败；`invalid_request` / `invalid_api_key` / `provider_forbidden` / `insufficient_balance` 等“供应商已应答”的错误不计入熔断（本次百炼真实重调返回余额不足即未计入熔断）。
+  - **跨实例一致性与半开租约**：`drizzleCircuitBreakerStore` 在事务内通过 `pg_advisory_xact_lock` 按 `provider` 串行化 `tryAcquire` / `recordFailure` / `recordSuccess` 状态迁移，因此**所有连同一数据库的服务实例共享同一熔断开关**。冷却结束后只允许 1 个实例拿到半开探测权（DB 状态置 `half_open` 并写入 `probe_expires_at` 租约，默认 `max(cooldownMs, 90_000)`ms，探测进程崩溃时租约到期后其他实例可接管，不会永久卡死）；探测成功 `closed` 清零计数，失败重新 `open` 一个冷却周期。`isBlocked` 为只读查询。
+  - **装配与降级**：`generation-runtime.ts` 的 `getSharedProviderBreaker` 按 `${threshold}:${cooldown}` 为 key 在模块级缓存无状态 `PostgresCircuitBreaker`（注入 `drizzleCircuitBreakerStore`），多请求共享。若 breaker store 因数据库异常抛错，捕获后 `console.warn` 并降级到**当前进程内存熔断器**继续工作，不因熔断存储故障中断生成主流程（降级期间跨实例一致性退化为进程内）。
+  - 客户端 i18n `create.genError.provider_circuit_open`（中英文），重试结果映射到已有 `create.genError.*` 文案。
+- **存储/下载失败重试上限**：`GENERATION_FINALIZE_MAX_ATTEMPTS`（默认 5，建议 ≥ `GENERATION_FINALIZE_RETRY_ALERT_THRESHOLD`）。`recordTransientAudioFailure` 只累计 `providerStatus=SUCCEEDED` 之后的连续收尾失败（复用 `consecutive_poll_failures` 列计数）；未达上限保持 `generating` 继续重试（不重复付费，`finalize_retry_spike` 仍在 `GENERATION_FINALIZE_RETRY_ALERT_THRESHOLD` 触发一次），达到上限则任务置 `failed`、`errorCode` 为 `AUDIO_STORAGE_FAILED_EXHAUSTED` / `AUDIO_DOWNLOAD_FAILED_EXHAUSTED`、写 `completedAt`、释放当日配额并触发一次 `generation_finished` 通知；失败后不再被 sweeper 扫描。同名中英文 i18n 文案已落地。
+- **验证（更新至 2026-12-31 本轮实测）**：
+  - 单测：`provider-circuit-breaker.test.ts` **7 项全过**（原 4 项内存状态机测试 + 新增共享/降级/租约相关测试）；全量非 timing、非 `bun:test` `.test.ts` 回归 **99/99 通过**（`node --import tsx --test ...`，排除 `happyshrimp.test.ts` 与 `locale-sync-effect.test.tsx` 两个 `bun:test` 文件及 timing 测试，本机无 Bun）；`npx tsc --noEmit`（0 错）、`npx eslint .`（0 错）、`npx next build`（通过）。
+  - **跨进程/跨实例真实 PostgreSQL 验证**（非同一进程内存状态，测试后已清理现场）：3 个独立 OS 子进程分别记录供应商失败后，第 4 个全新进程 `isBlocked` 立即读到 `true`（状态经 DB 跨进程共享）；冷却到期后并发启动 8 个独立 OS 进程同时 `tryAcquire`，恰好 **1 个 ACQUIRED、7 个 DENIED**（`pg_advisory_xact_lock` 串行化 + 半开租约生效）；探测失败重新打开、探测成功关闭同样对其他新进程立即可见。
+  - `reserveGenerationJob` SQL 级并发互斥此前已实测通过：5 个并发事务得到 2 `reserved` + 3 `too_many_active` 且恰好 2 行（在途上限并发互斥已验证，见下方修正）。
+  - **新错误文案界面走查（已在本机真实登录态链路下完成，口径说明见下节）**：`too_many_active_jobs`、`provider_circuit_open`、`AUDIO_DOWNLOAD_FAILED_EXHAUSTED`、`AUDIO_STORAGE_FAILED_EXHAUSTED` 4 个文案在中英双语下逐字精确匹配、按钮可点、ack 落库与「不扣次数」配额行为均已实测通过；走查中顺带发现并修复了 Studio 报错面板被底部「先生成歌曲」提示叠压的 UI bug。
 
 ## P0 后端补齐（2026-12-31）
 
@@ -74,4 +84,34 @@ Eazo 运行时只需要平台已有的 `EAZO_APP_ID`；API 基地址取 `EAZO_PL
 - **分时歌词（落库、透传与播放页滚动）**：成功收尾时用 `src/lib/music/lyrics.ts` 防御式清洗 provider 的 `lyrics` / `timedLyrics`（空/非数组/坏时间行丢弃，按 `startMs` 排序，最多 200 行，文本上限 8000 / 500 字），异常结构降级为 `null` 不让任务失败；`generation_jobs` 保存并在公开任务 JSON（含 pending）返回 `lyrics` / `timedLyrics`；发布 `POST /api/tracks` 时复制到 `tracks.lyrics` / `tracks.timed_lyrics`。**播放页滚动**：`RhythmGame` 在 HUD 下方渲染 `src/components/rhythm/lyrics-ticker.tsx`（`data-el="lyrics-ticker"`），演出中用自己的 rAF 读 `engine.songTime()` 并用 `findActiveLyricIndex`（`src/lib/music/lyrics.ts`，`startMs <= t < endMs`，间奏返回 -1 隐藏）只在行切换时重渲染；正式播放页直接读 `tracks.timed_lyrics`，`/play/preview` 仅带 `generationJobId` 时额外 `fetchGeneration(jobId)` 补拉一次（失败静默，不阻塞演出）。
 - **取链降级**：`/play/[id]` 改由 `src/lib/music/playback.ts` 的 `resolveTrackPlayback()` 解析音频：非 AI 轨原样；AI 轨无 `audioStorageKey`、未配置存储或 `getSignedUrl` 抛错时保留 `audioSource="ai"`（保留 AI 标识）但返回 `audioUrl=null`、`audioFallback=true`（降级原因 `missing_storage_key` / `storage_not_configured` / `signed_url_failed`，后者在服务端 `console.warn` 一条）。`RhythmGame` 收到 `audioFallback` 直接 `loadSynth(bpm, chartSeed)`；未标记但客户端取链（`audioUrl` 缺失或 `fetchGenerationAudioUrl` 失败）或 `loadAudioUrl` 失败时同样回退本地合成，并提示 `play.localFallback`（"AI 音轨暂不可用，已改用本地合成试玩"，开始前浮层同步显示 `data-el="audio-fallback-note"`），不再进入音轨加载失败页。
 - **时长/可解码校验自动重试一次（PRD US-1）**：收尾下载后若格式无法识别（`AUDIO_FORMAT_UNSUPPORTED`）、时长无法确定（`AUDIO_INVALID`）或时长不在 45–60s（`AUDIO_DURATION_OUT_OF_RANGE`），第一次会以同一 job 重新向百炼提交 1 个新任务（`duration_retry_count=1`、`attempt_count += 1`、`cost_estimate += 0.2`、保留被拒音频的 `actual_duration_ms`，不额外扣用户配额），第二次仍不通过才 `failed` 并释放配额；重试建任务遇到 `uncertain` 同样按 `uncertain` 处理。不重试的场景：空文件、超大小限制、下载/上传瞬时失败（继续轮询原音频，不重复付费；连续失败达到 `GENERATION_FINALIZE_MAX_ATTEMPTS` 后任务失败并释放配额，见 P1 节）。
-- **验证**：`npx tsx --test src/lib/music/generation-service.test.ts src/lib/music/generation-workflow.test.ts src/lib/music/sweep-scheduler.test.ts src/lib/music/lyrics.test.ts src/lib/music/playback.test.ts src/lib/music/audio-duration.test.ts src/lib/music/audio-storage.test.ts src/lib/music/cost-monitor.test.ts src/lib/music/signed-url-cache.test.ts src/lib/music/poll-schedule.test.ts src/lib/music/happyshrimp-dev-gate.test.ts`（62 项全绿，含 `findActiveLyricIndex` 与 `resolveTrackPlayback` 降级分支）；`npx tsc --noEmit`、`npx eslint .`、`npx next build` 通过。`0002`–`0004` 迁移已于 2026-12-31 在本机便携版 PostgreSQL 16.16 上执行成功（`generation_jobs` 表与 `tracks` 新列已建出）；`reserveGenerationJob` 的 SQL 级并发互斥仍未做并发实测；Studio 完成提醒横幅与歌词滚动条仍未在真实登录态窗口走查。
+- **验证**：`npx tsx --test src/lib/music/generation-service.test.ts src/lib/music/generation-workflow.test.ts src/lib/music/sweep-scheduler.test.ts src/lib/music/lyrics.test.ts src/lib/music/playback.test.ts src/lib/music/audio-duration.test.ts src/lib/music/audio-storage.test.ts src/lib/music/cost-monitor.test.ts src/lib/music/signed-url-cache.test.ts src/lib/music/poll-schedule.test.ts src/lib/music/happyshrimp-dev-gate.test.ts`（62 项全绿，含 `findActiveLyricIndex` 与 `resolveTrackPlayback` 降级分支）；`npx tsc --noEmit`、`npx eslint .`、`npx next build` 通过。`0002`–`0004` 迁移已于 2026-12-31 在本机便携版 PostgreSQL 16.16 上执行成功（后续 `0005` 亦已应用，`npm run db:verify` 8/8 通过）。
+- **P0 验证边界更新（2026-12-31）**：`reserveGenerationJob` 的 SQL 级并发互斥**已实测通过**（5 并发事务 2 `reserved` + 3 `too_many_active` 且恰 2 行）；Studio 完成提醒横幅（`pending-generations-banner`）的打开、查看结果、回填错误面板、`ack` 落库移除已在下方真实库端到端走查中覆盖通过；`uncertain` 的「继续查询」（`resume=1`）分支本轮未专门在浏览器复测；**歌词滚动条（`lyrics-ticker`）仍未在浏览器窗口走查**（仅有 `findActiveLyricIndex` 单测覆盖）。
+
+## V1 收尾验证与剩余项（2026-12-31 补充）
+
+### 已完成的实测
+
+1. **真实百炼重调（已发起 1 次，卡账户余额）**：临时进程环境设 `HAPPYSHRIMP_ALLOW_DEV_CALLS=1`、`EAZO_LOCAL_PREVIEW_MOCK=0`，用 `.env.local` 的真实 `DASHSCOPE_API_KEY` 与 `HAPPYSHRIMP_WORKSPACE_ID` 构造真实 `createHappyShrimpClient`，发起 1 次纯音乐（赛博朋克 synthwave、128 BPM、约 50s）`createTask`：**716ms 返回 HTTP 400**，`code: "insufficient_balance"`、`providerCode: "INSUFFICIENT_BALANCE_FOR_POSTPAY_ORDER"`、`retryable: false`。
+   - 结论：百炼北京 endpoint 网络可达、API Key 与 Workspace 鉴权通过；当前阻塞为**阿里云百炼账户可用余额不足**（非代码 bug）。
+   - 未发生扣费、未重试、未计入熔断失败计数；探针临时脚本已删除。
+   - 待账户充值后需补跑完整链路：建任务 → 轮询 SUCCEEDED → 音频下载 → 45–60s 时长/格式校验（及不达标自动重生成 1 次分支）→ 上传存储 → 试听取链 → 发布与 AI 音轨游玩。
+2. **新错误文案真实界面走查（6/6 场景通过）**：
+   - 环境：`next build` + `next start -p 3100` 连真实本地 PG，进程 env 覆盖 `EAZO_LOCAL_PREVIEW_MOCK=0`，存储驱动临时指 `s3`（dummy 配置使 `getAudioStorage` 非 null），百炼 key 故意置无效占位 `wt-no-paid-calls-allowed`（物理阻断测试期间任何意外真实百炼付费调用）。测试数据、临时脚本、测试密钥、Edge profile 与截图目录在走查后已全部清理（清理后各业务表计数 0，3100/9333 端口无残留监听），`.env.local` 未改动。
+   - 登录态口径：本机临时生成 secp256k1 测试密钥对作为 `EAZO_PRIVATE_KEY`，用与 `@eazo/sdk` 完全一致的 ECIES 格式（secp256k1 ECDH 共享密钥 SHA256 → AES-256-CBC 包裹 32B 密钥 → AES-256-GCM 加密 user payload）加密 session，走真实 `@eazo/sdk` `bootstrapWeb`（`/api/user/profile` 200 且 upsert `users`）与服务端 `requireAuth`。**即加解密与鉴权代码链路全真，但密钥非 Eazo 线上平台签发私钥**；线上正式环境建议再用平台真实 session 抽查一次。
+   - 各场景结果：
+     - `too_many_active_jobs`：造 2 个在途任务后点生成 → HTTP 429/`too_many_active_jobs`（本轮实测响应体含 `{ok:false, error:"too_many_active_jobs", message:"Too many generations in progress for this user"}`），zh 精确显示「你还有 AI 歌曲在生成中，等它完成后再试」、en 精确显示 `"You already have AI songs in progress. Wait for one to finish before starting another"`；显示「重试」「改用本地合成」，点本地合成后错误面板消失。
+     - `provider_circuit_open`：真实 DB `provider_circuit_breakers` 行置 `open` 后点生成 → 短路在调百炼之前：新任务 `status='failed'`、`errorCode='provider_circuit_open'`、`attemptCount=0`、`providerTaskId=null`、`costEstimate=0`；`GET /api/generations/quota` 的 `used` 保持 0（不扣配额）；zh「AI 生成服务暂时不可用，请稍后再试或先用本地合成」、en `"AI generation is temporarily unavailable. Try again later or use local synth"` 逐字匹配。
+     - `AUDIO_DOWNLOAD_FAILED_EXHAUSTED` / `AUDIO_STORAGE_FAILED_EXHAUSTED`：通过真实 `GenerationService` + 真实 Drizzle store + stub provider（PENDING→SUCCEEDED）+ 受控 `fetchAudio`/storage 故障与受控时钟推进到收尾重试耗尽（`status='failed'`、`resultAcknowledgedAt=null`）共 4 个任务，在创作页顶部完成提醒横幅逐条点击回填：中英文下两种 `*_EXHAUSTED` 主标题文案逐字匹配，点「查看结果」后异步 `POST /api/generations/ack` 将 4 行 `result_acknowledged_at` 全部写为非空、横幅从 DOM 消失，`quota.used` 为 0（实证「本次不扣次数」）。注意横幅一次最多渲染 3 行（`MAX_VISIBLE=3`），第 4 条在前序移除后才出现。
+   - **走查发现并修复的 UI bug**（`src/components/create/studio.tsx`）：底部悬浮操作栏内 `studio-publish-hint`（「先生成歌曲」）原先仅判断 `!pending` 就渲染，纯文字无底色，正好叠压在错误面板的「改用本地合成」按钮上；修复为 `!pending && genState !== "error"` 才渲染并加 `pointer-events-none`，同时在 `genState === "error" && jobError` 时 `setTimeout(50ms)` 自动把 `[data-el="generation-error"]` `scrollIntoView({ block: "center" })`（带清理，无 setState）。重跑 build 后 6/6 场景复测通过，所有截图中 `generation-retry` / `fallback-local` 均完整可见且通过 `elementFromPoint` 中心命中测试（无遮挡）。
+
+### 仍未完成 / 外部依赖 / 待决策
+- **③ 5xx 自动重试重复计费口径（唯一需产品拍板的代码策略）**：
+  - 现状：HTTP 5xx（`provider_unavailable`）在 `submitCreateTask` 自动重试 1 次（共 2 次尝试，带 500ms 起步指数退避）。
+  - 选项 A（维持现状重试 1 次）：瞬时网关抖动恢复率高、用户少等待；代价是若供应商已受理但返回 5xx，可能重复建单产生第二笔费用。
+  - 选项 B（5xx 改为不自动重试、直接 `failed`）：立即释放用户配额、由用户手动重试；代价是若 5xx 前供应商实际已建单成功，直接判失败相当于「任务其实在跑但被判失败且释放配额」，用户手动重试同样可能再产生一单费用，且无法找回原 taskId。
+  - 选项 C（5xx 改成像 `provider_unreachable` 一样转 `uncertain` 不自动重试）：避免盲目重复建单；代价是占用当日配额且若无 `providerTaskId` 无法自动恢复查询（只能用户手动处理）。
+  - 在拍板前代码与单测保持现状不变。
+- **⑦ 百炼完整链路**：待阿里云百炼账户充值到账后重跑（见上）。
+- **⑧ 部署库迁移与复验**：需在有部署 `DATABASE_URL` 的环境执行迁移 + `npm run db:verify`。
+- **线上平台真实 session 抽查**：本轮新错误文案与广场走查使用密码学格式一致的本地测试私钥 session，建议在 Eazo 线上正式环境再抽查一次真实平台签发 session。
+- **其他未变项**：歌词滚动条（`lyrics-ticker`）浏览器实机走查、`uncertain` `resume=1` 浏览器分支、Gate 1 创作者盲测。

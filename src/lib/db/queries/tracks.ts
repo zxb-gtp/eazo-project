@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, ilike, inArray, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike, inArray, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { db } from "../client";
 import { trackLikes } from "../schema/track-likes";
 import { tracks, type Track } from "../schema/tracks";
@@ -13,10 +13,18 @@ import type { ChartMode } from "@/lib/game/chart";
 import {
   BPM_RANGES,
   DIFFICULTY_RANGES,
+  compareFeedOrder,
   filterAndSortTracks,
+  isAfterFeedCursor,
   type FeedFilters,
 } from "@/lib/community/filter-tracks";
-import { clampFeedLimit, escapeLikePattern, FEED_MAX_LIMIT } from "@/lib/community/feed-query";
+import {
+  clampFeedLimit,
+  decodeFeedCursor,
+  encodeFeedCursor,
+  escapeLikePattern,
+  FEED_MAX_LIMIT,
+} from "@/lib/community/feed-query";
 
 export type TrackWithLike = Track & { liked: boolean };
 
@@ -65,6 +73,14 @@ export function stripTrackSecrets<
 export interface QueryTracksOptions extends Partial<FeedFilters> {
   viewerId?: string;
   limit?: number;
+  cursor?: string | null;
+}
+
+export interface TracksPageResult {
+  tracks: TrackWithLike[];
+  total: number;
+  nextCursor: string | null;
+  hasMore: boolean;
 }
 
 const CHART_MODES: readonly ChartMode[] = ["lane", "trackless", "ring"];
@@ -116,12 +132,17 @@ function buildFeedWhere(filters: FeedFilters) {
 
 /**
  * Server-side community feed query: filters & sorts in the database over all
- * visible tracks (not just the newest page), then returns the page plus the
- * total number of matching tracks for the UI counter.
+ * visible tracks (not just the newest page), then returns one keyset page plus
+ * the total number of matching tracks and the next-page cursor.
+ *
+ * Keyset ordering uses millisecond-truncated timestamps plus `id DESC` tiebreak:
+ * - latest: `(created_at_ms DESC, id DESC)`
+ * - hot:    `(likes_count DESC, created_at_ms DESC, id DESC)`
+ * Page fetch uses `limit + 1` so `hasMore` is exact without offset scans.
  */
 export async function queryTracks(
   opts: QueryTracksOptions = {}
-): Promise<{ tracks: TrackWithLike[]; total: number }> {
+): Promise<TracksPageResult> {
   const filters: FeedFilters = {
     sort: opts.sort ?? "latest",
     mode: opts.mode ?? "all",
@@ -130,39 +151,98 @@ export async function queryTracks(
     keyword: opts.keyword ?? "",
   };
   const limit = clampFeedLimit(opts.limit);
+  const cursor = decodeFeedCursor(opts.cursor, filters.sort);
 
   if (previewMockEnabled()) {
-    const matched = filterAndSortTracks(getMockTracks(FEED_MAX_LIMIT), filters);
-    return { tracks: matched.slice(0, limit), total: matched.length };
+    const matched = filterAndSortTracks(getMockTracks(FEED_MAX_LIMIT), filters).sort((a, b) =>
+      compareFeedOrder(filters.sort, a, b)
+    );
+    const afterCursor = cursor ? matched.filter((t) => isAfterFeedCursor(filters.sort, t, cursor)) : matched;
+    const page = afterCursor.slice(0, limit);
+    const hasMore = afterCursor.length > limit;
+    return {
+      tracks: page,
+      total: matched.length,
+      hasMore,
+      nextCursor: hasMore && page.length ? encodeFeedCursor(page[page.length - 1], filters.sort) : null,
+    };
   }
 
-  const where = buildFeedWhere(filters);
-  const [countRow] = await db.select({ value: count() }).from(tracks).where(where);
+  const baseWhere = buildFeedWhere(filters);
+  const [countRow] = await db.select({ value: count() }).from(tracks).where(baseWhere);
+
+  const createdAtMs = sql`date_trunc('milliseconds', ${tracks.createdAt})`;
   const orderBy =
     filters.sort === "hot"
-      ? [desc(tracks.likesCount), desc(tracks.createdAt)]
-      : [desc(tracks.createdAt), desc(tracks.id)];
-  const rows = await db
+      ? [desc(tracks.likesCount), desc(createdAtMs), desc(tracks.id)]
+      : [desc(createdAtMs), desc(tracks.id)];
+
+  const cursorWhere = cursor
+    ? buildCursorWhere(filters.sort, cursor)
+    : undefined;
+  const where = cursorWhere ? and(baseWhere, cursorWhere) : baseWhere;
+
+  const rawRows = await db
     .select(baseSelect)
     .from(tracks)
     .where(where)
     .orderBy(...orderBy)
-    .limit(limit);
+    .limit(limit + 1);
+
+  const hasMore = rawRows.length > limit;
+  const pageRows = rawRows.slice(0, limit);
+  const nextCursor =
+    hasMore && pageRows.length > 0
+      ? encodeFeedCursor(pageRows[pageRows.length - 1], filters.sort)
+      : null;
 
   const likedSet = new Set<string>();
-  if (opts.viewerId && rows.length) {
+  if (opts.viewerId && pageRows.length) {
     const liked = await db
       .select({ trackId: trackLikes.trackId })
       .from(trackLikes)
       .where(
-        and(eq(trackLikes.userId, opts.viewerId), inArray(trackLikes.trackId, rows.map((r) => r.id)))
+        and(
+          eq(trackLikes.userId, opts.viewerId),
+          inArray(
+            trackLikes.trackId,
+            pageRows.map((r) => r.id)
+          )
+        )
       );
     liked.forEach((l) => likedSet.add(l.trackId));
   }
   return {
-    tracks: rows.map((r) => ({ ...r, liked: likedSet.has(r.id) })) satisfies TrackWithLike[],
+    tracks: pageRows.map((r) => ({ ...r, liked: likedSet.has(r.id) })) satisfies TrackWithLike[],
     total: Number(countRow?.value ?? 0),
+    hasMore,
+    nextCursor,
   };
+}
+
+function buildCursorWhere(
+  sort: "latest" | "hot",
+  cursor: { createdAtMs: number; likesCount: number; id: string }
+) {
+  const createdAtMs = sql`date_trunc('milliseconds', ${tracks.createdAt})`;
+  // `timestamptz at time zone 'UTC'` yields a session-timezone-independent timestamp.
+  const cursorIso = new Date(cursor.createdAtMs).toISOString();
+  const cursorTs = sql`${cursorIso}::timestamptz at time zone 'UTC'`;
+  if (sort === "hot") {
+    return or(
+      lt(tracks.likesCount, cursor.likesCount),
+      and(eq(tracks.likesCount, cursor.likesCount), lt(createdAtMs, cursorTs)),
+      and(
+        eq(tracks.likesCount, cursor.likesCount),
+        eq(createdAtMs, cursorTs),
+        lt(tracks.id, cursor.id)
+      )
+    );
+  }
+  return or(
+    lt(createdAtMs, cursorTs),
+    and(eq(createdAtMs, cursorTs), lt(tracks.id, cursor.id))
+  );
 }
 
 /**

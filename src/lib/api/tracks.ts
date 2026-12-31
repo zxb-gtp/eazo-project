@@ -23,23 +23,35 @@ export interface PublishTrackInput {
 export interface FetchTracksPageOptions {
   filters?: Partial<FeedFilters>;
   limit?: number;
+  cursor?: string | null;
 }
 
 export interface TracksPage {
   tracks: TrackWithLike[];
   /** Total visible tracks matching the filters (may exceed `tracks.length`). */
   total: number;
+  /** Keyset cursor for the next page, null when there are no more pages. */
+  nextCursor: string | null;
+  hasMore: boolean;
 }
 
-/** Fetches one server-filtered/sorted feed page plus the total match count. */
+/** Fetches one server-filtered/sorted feed page plus the total match count and cursor. */
 export async function fetchTracksPage(opts: FetchTracksPageOptions = {}): Promise<TracksPage> {
-  const qs = feedQueryString(opts.filters ?? {}, opts.limit);
+  const qs = feedQueryString(opts.filters ?? {}, opts.limit, opts.cursor);
   const res = await request(`/api/tracks${qs ? `?${qs}` : ""}`, { method: "GET" });
   if (!res.ok) throw new Error("feed_unavailable");
-  const body = (await res.json()) as { ok: boolean; tracks: TrackWithLike[]; total?: number };
+  const body = (await res.json()) as {
+    ok: boolean;
+    tracks: TrackWithLike[];
+    total?: number;
+    nextCursor?: string | null;
+    hasMore?: boolean;
+  };
   return {
     tracks: body.tracks,
     total: typeof body.total === "number" ? body.total : body.tracks.length,
+    nextCursor: body.nextCursor ?? null,
+    hasMore: body.hasMore ?? false,
   };
 }
 

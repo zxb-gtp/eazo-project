@@ -57,15 +57,17 @@ export async function GET(request: NextRequest) {
   if (!parsed.ok) {
     return NextResponse.json({ ok: false, error: parsed.error }, { status: 400 });
   }
-  const { limit, ...filters } = parsed.query;
+  const { limit, cursor, ...filters } = parsed.query;
 
   try {
-    const page = await queryTracks({ viewerId, limit, ...filters });
+    const page = await queryTracks({ viewerId, limit, cursor, ...filters });
     return NextResponse.json({
       ok: true,
       tracks: page.tracks.map(stripTrackSecrets),
       total: page.total,
       limit,
+      nextCursor: page.nextCursor,
+      hasMore: page.hasMore,
     });
   } catch (err) {
     console.error("[tracks] list failed", err);

@@ -20,7 +20,7 @@ import {
   type HappyShrimpTaskResult,
 } from "./happyshrimp";
 import type { AudioStorage } from "./audio-storage";
-import type { ProviderCircuitBreaker } from "./provider-circuit-breaker";
+import type { CircuitBreaker } from "./provider-circuit-breaker";
 import type {
   UserNotificationPayload,
   UserNotifier,
@@ -295,7 +295,7 @@ export function makeHarness(
     config?: Partial<GenerationRuntimeConfig>;
     alertNotifier?: CostAlertNotifier;
     userNotifier?: UserNotifier;
-    providerBreaker?: ProviderCircuitBreaker;
+    providerBreaker?: CircuitBreaker;
   } = {}
 ) {
   const store = new MemoryStore();
