@@ -71,11 +71,16 @@
 - `npx tsx --test src/lib/moderation/moderation.test.ts`：4/4 通过（原因枚举与拒绝未知原因、补充说明裁剪/500 字上限/类型校验、hide/restore 补丁与备注截断、可见性判定）。
 - 回归：`npx tsx --test` 跑 `src/lib/music` 11 个测试文件 + 合规测试共 **66/66 通过**。
 - `npx tsc --noEmit`、`npx eslint .`、`npx next build` 通过（构建路由表包含 `/api/tracks/[id]/report`、`/api/internal/moderation/reports`、`/api/internal/moderation/tracks/[id]`、`/api/internal/moderation/logs`）。
+- **真实 PostgreSQL 16.16 验证**（本地便携库 `%LOCALAPPDATA%\neon-pg`，`127.0.0.1:55432/neon`，关闭 mock）：
+  - `node --import tsx src/lib/db/migrate.ts` 执行 5 个迁移（含 `0004_track_moderation.sql`）全部成功；核对库结构：`tracks.status/hidden_at/hidden_reason` 与 `tracks_status_created_at_idx`、`track_reports`（唯一索引 `track_reports_reporter_track_unique`、外键级联）、`moderation_logs`（无外键）均存在。
+  - 直调查询函数 30 项断言全部通过：举报幂等（重复提交返回原记录，`(reporter, track)` 仅 1 行）、收件箱 join 曲目状态、下架事务（写 `status/hidden_at/hidden_reason` + 把 open 举报置 `actioned` 并记录 `handledBy/handledAt` + 追加 `track_hidden` 日志）、隐藏后 `getTrackById`/`queryTracks`/`listTopLikedTracks`/`toggleTrackLike`/`incrementTrackPlays` 全部排除而 `listMyTracks` 仍对作者可见、恢复清空隐藏字段并追加 `track_restored` 日志、未知 id 返回 `null` 且不写日志。
+  - `next start -p 3100`（`EAZO_LOCAL_PREVIEW_MOCK=0`）HTTP 检查 22 项全部通过：`GET /api/internal/moderation/reports` 无 Bearer 401 / 有 Bearer 200，`POST /api/internal/moderation/tracks/[id]` 无 Bearer 401、下架 200（`updatedReports=1`）、恢复 200、非法 action 400、未知曲目 404，下架后公开 `/api/tracks` 隐藏该曲、恢复后重新出现，`GET /api/internal/moderation/logs` 两条记录顺序正确；`POST /api/tracks/[id]/report` 未登录 401。
+  - 测试数据与日志已清理，库里各表 0 行残留。
 
 ### 未验证 / 边界
 
-- 本机无 `DATABASE_URL`：迁移 `0004_track_moderation.sql` 未在真实 PostgreSQL 执行；`track_reports` 幂等写入（`ON CONFLICT DO NOTHING`）、`applyTrackModeration` 事务、隐藏后公开读过滤均只通过类型/构建/纯函数单测验证，未跑真实 SQL。
-- 举报弹层、下架后各页面表现、`/api/internal/moderation/*` 的 Bearer 鉴权只通过静态检查与构建，未在真实登录态 + 数据库环境端到端走查（本地预览 `EAZO_LOCAL_PREVIEW_MOCK=1` 无登录用户）。
+- 真实 Eazo 登录态下通过 App 内登录用户提交举报（`POST /api/tracks/[id]/report` 成功分支）尚未端到端走查：当前覆盖了查询函数直调的成功路径与未登录 401；举报弹层真实窗口点击仍受本地无登录态限制。
+- 本地库为便携版 PostgreSQL 16.16；部署环境（Eazo 注入的 PostgreSQL）仍需在发布流程里执行 `0002`–`0004` 迁移并复验一次。
 - 处理反馈时限、隐私说明/用户协议文案、Eazo 登录是否满足实名要求、生成式 AI 服务备案/登记与安全评估：按设计问答结论列为上线前产品/合规确认事项，未在本轮代码中实现。
 
 ## 本轮未包含（此前讨论中仍待办）

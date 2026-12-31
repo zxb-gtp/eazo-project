@@ -53,14 +53,18 @@
 
 ## 验证
 
-- 单测 `src/lib/community/feed-query.test.ts`（10 项）：默认值、合法参数与关键词裁剪、非法枚举/超长关键词拒绝、limit 夹紧、序列化↔解析往返、通配符转义、模板模式集合（含旧别名与兜底）、`filterAndSortTracks` 关键词/模式/难度/BPM/排序语义。
-- 回归：`npx tsx --test src/lib/community/feed-query.test.ts src/lib/moderation/moderation.test.ts src/lib/music/*.test.ts`（排除 bun:test 的 `happyshrimp.test.ts`）共 **76/76 通过**。
+- 单测 `src/lib/community/feed-query.test.ts`（11 项）：默认值、合法参数与关键词裁剪、非法枚举/超长关键词拒绝、limit 夹紧、序列化↔解析往返、通配符转义、模板模式集合（含旧别名与兜底）、`filterAndSortTracks` 关键词/模式/难度/BPM/排序语义，以及 BPM 区间上限必须落在 PostgreSQL `int4` 范围内的守护断言。
+- 回归：`npx tsx --test src/lib/community/feed-query.test.ts src/lib/moderation/moderation.test.ts src/lib/music/*.test.ts`（排除 bun:test 的 `happyshrimp.test.ts`）共 **77/77 通过**。
 - `npx tsc --noEmit`、`npx eslint .`、`npx next build` 通过。
 - 本地 `next start -p 3100`（`EAZO_LOCAL_PREVIEW_MOCK=1`）接口实测：默认 6 首 `total=6`；`sort=hot` 首条为「超频心跳 220」；`mode=ring/trackless/lane` 分别 1/1/4 首；`difficulty=high` 1 首；`bpm=high` 2 首；`q=霓虹`、`q=night`、`q=NIGHT`、`q=NEON.RAIN` 各 1 首；`q=%25`（字面量 `%`）0 首；`limit=1000` 返回 `limit=100`；`sort=random` / `mode=sideways` / `bpm=fast` / 101 字关键词均 400；无命中返回 `total=0`。
 - 无头 Edge + CDP 实测广场交互：首屏 6 张卡片 → 选「圆盘」变 1 张「失重圆舞曲」+「筛选中 · 1 首作品」→ 重置回 6 张 → 搜索「霓虹」防抖后 1 张「霓虹夜行」+ 计数 → 搜索「zzzzzz」显示筛选空态与「0 首作品」→ 重新加载点「最热」首张变「超频心跳 220」；全程无页面异常。
+- **真实 PostgreSQL 16.16 验证**（本地便携库 `%LOCALAPPDATA%\neon-pg`，`127.0.0.1:55432/neon`，关闭 mock）：5 个迁移全部执行成功后，用真实 `queryTracks` SQL 覆盖默认/`limit`/`total`、`latest`/`hot` 排序、`mode`（含旧别名与未知模板兜底）、`difficulty`/`bpm` 区间、`ILIKE` 标题/作者/标签与 `%`/`_` 转义、`viewerId` 的 `liked` 标注、隐藏过滤，全部断言通过（整体真实库脚本共 54 项）。
+  - 真实库额外暴露并修复一个问题：`BPM_RANGES.high` 上界原为 `Number.MAX_SAFE_INTEGER`，作为 SQL 参数绑定到 `tracks.bpm`（`integer`）时 PostgreSQL 报 `22003` 越界；已改用 `2_147_483_647` 并补守护单测。
+- 真实库 `next start -p 3100`（`EAZO_LOCAL_PREVIEW_MOCK=0`）HTTP 边界实测 22 项通过：`/api/tracks` 默认/最热+BPM/关键词/模式/难度/`limit` 夹紧/非法参数 400/响应剥离 `audioStorageKey` 与 `hiddenReason`，以及内部举报/下架/恢复接口与公开列表联动。
 
 ### 未验证 / 边界
 
-- 本机无 `DATABASE_URL`：真实 PostgreSQL 上的 SQL 筛选分支（`ILIKE` / `array_to_string` / `inArray` / `notInArray` / `COUNT(*)`）未实际执行，仅通过类型检查、构建与 mock 预览等价校验。
+- 真实 Eazo 登录态下 `viewerId` 标注 `liked` 的端到端未走查：目前 `liked` 只在查询函数层直接传 `viewerId` 验证，HTTP 层仅验证了匿名访问。
+- 本地库是便携版 PostgreSQL 16.16；部署环境由 Eazo 注入的 PostgreSQL 仍需在发布流程里执行迁移并复验一次。
 - 当前仍是单页（默认 50、上限 100）按需查询，没有游标分页/无限滚动：若命中超过 100 首，后续结果仍不会出现；但筛选/搜索/排序已覆盖全站可见作品，不再局限于最新 50 条。
 - MCP `list_tracks` 仍只接受 `limit`，未暴露筛选参数（不在本次范围）。

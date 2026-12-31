@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  BPM_RANGES,
   DEFAULT_FILTERS,
   filterAndSortTracks,
   hasActiveFeedFilters,
@@ -210,4 +211,13 @@ test("filterAndSortTracks sorts latest by time and hot by likes with a time tieb
     filterAndSortTracks(rows, { ...DEFAULT_FILTERS, sort: "hot" }).map((t) => t.id),
     ["mid-hot", "old-hot", "new-cold"]
   );
+});
+
+test("BPM range bounds stay inside PostgreSQL int4 range for SQL binds", () => {
+  // tracks.bpm is a 4-byte integer; Number.MAX_SAFE_INTEGER overflows it (22003).
+  const PG_INT4_MAX = 2_147_483_647;
+  for (const [min, max] of Object.values(BPM_RANGES)) {
+    assert.ok(Number.isInteger(min) && Number.isInteger(max));
+    assert.ok(min >= 0 && max <= PG_INT4_MAX, `range [${min}, ${max}] exceeds int4`);
+  }
 });

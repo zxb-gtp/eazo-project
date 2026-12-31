@@ -44,12 +44,19 @@ export const DIFFICULTY_RANGES: Record<RangeKey, readonly [number, number]> = {
   high: [9, 12],
 };
 
+/**
+ * Upper sentinel for open-ended BPM ranges. Must stay inside PostgreSQL's
+ * 4-byte `integer` range because the same ranges are bound as SQL params
+ * against `tracks.bpm` (Number.MAX_SAFE_INTEGER overflows int4).
+ */
+const BPM_OPEN_MAX = 2_147_483_647;
+
 /** BPM 闭区间 [min, max]。 */
 export const BPM_RANGES: Record<RangeKey, readonly [number, number]> = {
-  all: [0, Number.MAX_SAFE_INTEGER],
+  all: [0, BPM_OPEN_MAX],
   low: [0, 99],
   mid: [100, 139],
-  high: [140, Number.MAX_SAFE_INTEGER],
+  high: [140, BPM_OPEN_MAX],
 };
 
 /**
