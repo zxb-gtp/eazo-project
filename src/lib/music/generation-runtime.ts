@@ -1,5 +1,6 @@
 import { drizzleCircuitBreakerStore } from "@/lib/db/queries/provider-circuit-breaker";
 import {
+  abandonGenerationJob,
   acknowledgeGenerationResults,
   countQuotaGenerationJobs,
   createGenerationJobRecord,
@@ -33,6 +34,7 @@ export const drizzleGenerationStore: GenerationStore = {
   findByClientRequestId: findGenerationJobByClientRequestId,
   countQuotaUsage: countQuotaGenerationJobs,
   reserve: reserveGenerationJob,
+  abandon: abandonGenerationJob,
   create: createGenerationJobRecord,
   update: updateGenerationJob,
   listSweepable: listSweepableGenerationJobs,

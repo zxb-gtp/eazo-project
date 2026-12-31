@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { GenerationJob } from "../db/schema/generation-jobs";
 import {
   GenerationService,
+  type AbandonGenerationOutcome,
   type GenerationRuntimeConfig,
   type GenerationStore,
   type NewGenerationJob,
@@ -146,6 +147,61 @@ export class MemoryStore implements GenerationStore {
     ).length;
     if (active >= quota.maxActivePerUser) return { outcome: "too_many_active" };
     return { outcome: "reserved", job: await this.create(data) };
+  }
+
+  async abandon(
+    userId: string,
+    jobId: string,
+    options: {
+      since: Date;
+      dailyAbandonLimit: number;
+      now: Date;
+      abandonErrorCode: string;
+      message: string;
+    }
+  ): Promise<AbandonGenerationOutcome> {
+    // Synchronous critical section (no await before state mutation), matching
+    // the SQL advisory-lock transaction semantics.
+    const job = this.jobs.get(jobId);
+    if (!job || job.userId !== userId) return { outcome: "not_found" };
+    const countAbandons = () =>
+      [...this.jobs.values()].filter(
+        (j) =>
+          j.userId === userId &&
+          j.status === "canceled" &&
+          j.errorCode === options.abandonErrorCode &&
+          j.completedAt !== null &&
+          j.completedAt.getTime() >= options.since.getTime()
+      ).length;
+    if (job.status === "canceled" && job.errorCode === options.abandonErrorCode) {
+      return { outcome: "already_abandoned", job, abandonsUsed: countAbandons() };
+    }
+    if (job.status !== "uncertain" || job.providerTaskId !== null) {
+      return { outcome: "not_abandonable", job };
+    }
+    const countsToday = job.createdAt.getTime() >= options.since.getTime();
+    const abandonsUsed = countAbandons();
+    if (
+      countsToday &&
+      (options.dailyAbandonLimit <= 0 || abandonsUsed >= options.dailyAbandonLimit)
+    ) {
+      return { outcome: "abandon_limit_reached", job, abandonsUsed };
+    }
+    const next: GenerationJob = {
+      ...job,
+      status: "canceled",
+      errorCode: options.abandonErrorCode,
+      errorMessage: options.message,
+      completedAt: options.now,
+      updatedAt: options.now,
+      resultAcknowledgedAt: options.now,
+    };
+    this.jobs.set(jobId, next);
+    return {
+      outcome: "abandoned",
+      job: next,
+      abandonsUsed: abandonsUsed + (countsToday ? 1 : 0),
+    };
   }
 
   async update(id: string, patch: Partial<NewGenerationJob>): Promise<GenerationJob | undefined> {

@@ -98,6 +98,7 @@ export async function fetchGeneration(
 
 export async function fetchGenerationQuota(): Promise<{
   quota: GenerationQuota;
+  abandon?: { limit: number };
   softTimeoutMs: number;
 }> {
   const res = await request("/api/generations/quota", { method: "GET" });
@@ -105,9 +106,41 @@ export async function fetchGenerationQuota(): Promise<{
   const body = (await res.json()) as {
     ok: boolean;
     quota: GenerationQuota;
+    abandon?: { limit: number };
     softTimeoutMs: number;
   };
-  return { quota: body.quota, softTimeoutMs: body.softTimeoutMs };
+  return { quota: body.quota, abandon: body.abandon, softTimeoutMs: body.softTimeoutMs };
+}
+
+/**
+ * Abandons one unconfirmed `uncertain` job (no providerTaskId) for its owner and
+ * refunds its daily quota slot, subject to the server-side daily refund cap.
+ */
+export async function abandonGeneration(id: string): Promise<{
+  job: GenerationJobView;
+  quota: GenerationQuota;
+  abandonRemaining: number;
+  abandonLimit: number;
+  alreadyAbandoned: boolean;
+}> {
+  const res = await request(`/api/generations/${encodeURIComponent(id)}/abandon`, {
+    method: "POST",
+  });
+  if (!res.ok) throw await parseError(res, "generation_unavailable");
+  const body = (await res.json()) as {
+    ok: boolean;
+    job: GenerationJobView;
+    quota: GenerationQuota;
+    abandon?: { limit: number; remaining: number };
+    alreadyAbandoned?: boolean;
+  };
+  return {
+    job: body.job,
+    quota: body.quota,
+    abandonRemaining: body.abandon?.remaining ?? 0,
+    abandonLimit: body.abandon?.limit ?? 0,
+    alreadyAbandoned: body.alreadyAbandoned === true,
+  };
 }
 
 export async function fetchGenerationAudioUrl(

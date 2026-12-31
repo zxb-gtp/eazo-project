@@ -104,6 +104,10 @@ export class HappyShrimpError extends Error {
   readonly httpStatus?: number;
   readonly providerCode?: string;
   readonly retryable: boolean;
+  /** Provider request id for support/trace lookup (from `request_id` body field or `x-request-id` header). */
+  readonly requestId?: string;
+  /** Task id rescued from a non-2xx body (if the provider already accepted the task before failing). */
+  readonly providerTaskId?: string;
 
   constructor(input: {
     code: string;
@@ -111,6 +115,8 @@ export class HappyShrimpError extends Error {
     httpStatus?: number;
     providerCode?: string;
     retryable?: boolean;
+    requestId?: string;
+    providerTaskId?: string;
   }) {
     super(input.message);
     this.name = "HappyShrimpError";
@@ -118,6 +124,8 @@ export class HappyShrimpError extends Error {
     this.httpStatus = input.httpStatus;
     this.providerCode = input.providerCode;
     this.retryable = input.retryable ?? false;
+    if (input.requestId) this.requestId = input.requestId;
+    if (input.providerTaskId) this.providerTaskId = input.providerTaskId;
   }
 }
 
@@ -287,20 +295,39 @@ function normalizeProviderErrorCode(httpStatus: number, providerCode?: string): 
   return "provider_error";
 }
 
+const PROVIDER_TASK_ID_MAX_LEN = 128;
+const PROVIDER_REQUEST_ID_MAX_LEN = 128;
+
+function readBoundedString(value: unknown, maxLen: number): string | undefined {
+  const str = readString(value)?.trim();
+  if (!str || str.length > maxLen) return undefined;
+  return str;
+}
+
 function buildProviderError(
   httpStatus: number,
   body: Record<string, unknown> | null,
-  fallbackMessage: string
+  fallbackMessage: string,
+  headerRequestId?: string | null
 ): HappyShrimpError {
   const providerCode = readString(body?.code);
   const providerMessage = readString(body?.message);
   const code = normalizeProviderErrorCode(httpStatus, providerCode);
+  const output = isRecord(body?.output) ? body.output : null;
+  const providerTaskId =
+    readBoundedString(output?.task_id, PROVIDER_TASK_ID_MAX_LEN) ??
+    readBoundedString(body?.task_id, PROVIDER_TASK_ID_MAX_LEN);
+  const requestId =
+    readBoundedString(body?.request_id, PROVIDER_REQUEST_ID_MAX_LEN) ??
+    readBoundedString(headerRequestId, PROVIDER_REQUEST_ID_MAX_LEN);
   return new HappyShrimpError({
     code,
     message: providerMessage ? providerMessage.slice(0, 1000) : fallbackMessage,
     httpStatus,
     providerCode,
     retryable: code === "rate_limited" || code === "provider_unavailable",
+    ...(providerTaskId ? { providerTaskId } : {}),
+    ...(requestId ? { requestId } : {}),
   });
 }
 
@@ -339,7 +366,12 @@ async function requestJson(
   const body = isRecord(parsed) ? parsed : null;
 
   if (!response.ok) {
-    throw buildProviderError(response.status, body, fallbackMessage);
+    throw buildProviderError(
+      response.status,
+      body,
+      fallbackMessage,
+      response.headers.get("x-request-id")
+    );
   }
   if (!body) {
     throw new HappyShrimpError({
@@ -349,7 +381,12 @@ async function requestJson(
     });
   }
   if (readString(body.code)) {
-    throw buildProviderError(response.status, body, fallbackMessage);
+    throw buildProviderError(
+      response.status,
+      body,
+      fallbackMessage,
+      response.headers.get("x-request-id")
+    );
   }
   return body;
 }

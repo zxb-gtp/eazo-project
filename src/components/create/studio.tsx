@@ -8,6 +8,7 @@ import { auth, memory } from "@eazo/sdk";
 import { useEazo } from "@eazo/sdk/react";
 import { Upload, Play, Rocket, Loader2, AlertCircle, Sparkles, X } from "lucide-react";
 import {
+  abandonGeneration,
   acknowledgeGenerations,
   createGeneration,
   fetchGeneration,
@@ -348,6 +349,8 @@ export function Studio() {
   const [jobError, setJobError] = useState<{ code: string; message: string } | null>(null);
   const [pendingResults, setPendingResults] = useState<GenerationJobView[]>([]);
   const [quota, setQuota] = useState<GenerationQuota | null>(null);
+  const [abandonDailyLimit, setAbandonDailyLimit] = useState(2);
+  const [abandoning, setAbandoning] = useState(false);
   const [softTimeoutMs, setSoftTimeoutMs] = useState(120_000);
   const [pending, setPending] = useState<PendingTrack | null>(null);
   const [importName, setImportName] = useState<string | null>(null);
@@ -465,6 +468,9 @@ export function Studio() {
     try {
       const res = await fetchGenerationQuota();
       setQuota(res.quota);
+      if (typeof res.abandon?.limit === "number" && Number.isFinite(res.abandon.limit)) {
+        setAbandonDailyLimit(res.abandon.limit);
+      }
       if (typeof res.softTimeoutMs === "number" && res.softTimeoutMs > 0) {
         setSoftTimeoutMs(res.softTimeoutMs);
       }
@@ -811,6 +817,29 @@ export function Studio() {
     void startAiGeneration(text);
   }, [currentJob, prompt, startAiGeneration]);
 
+  const handleAbandonUncertain = useCallback(async () => {
+    if (!activeJobId || abandoning) return;
+    setAbandoning(true);
+    try {
+      const res = await abandonGeneration(activeJobId);
+      setQuota(res.quota);
+      applyJobUpdate(res.job);
+      toast.success(t("create.abandonRefundSuccess"));
+    } catch (error) {
+      // Keep the uncertain error card and its Retry / Local-synth buttons intact;
+      // surface refusals (such as the daily refund cap) via toast only.
+      const code = error instanceof GenerationApiError ? error.code : "network_error";
+      toast.error(
+        t(`create.genError.${code}`, {
+          defaultValue: t("create.genError.generic"),
+          abandonLimit: abandonDailyLimit,
+        })
+      );
+    } finally {
+      setAbandoning(false);
+    }
+  }, [activeJobId, abandoning, abandonDailyLimit, applyJobUpdate, t]);
+
   const handleOpenPendingResult = useCallback(
     (job: GenerationJobView) => {
       if (genState === "generating") return;
@@ -1026,14 +1055,16 @@ export function Studio() {
             ? `${t("create.generateAi")} · ${genStage}`
             : `${t("create.generateLocal")} · ${genStage}`;
   const genErrorMessage = jobError
-    ? t(`create.genError.${jobError.code}`, { defaultValue: "" }) ||
+    ? t(`create.genError.${jobError.code}`, { defaultValue: "", abandonLimit: abandonDailyLimit }) ||
       t("create.genError.generic")
     : "";
-  const isUnconfirmedSubmission =
-    currentJob?.status === "uncertain" && jobError?.code === "PROVIDER_CREATE_UNCERTAIN";
+  const isUnresumableUncertain =
+    currentJob?.status === "uncertain" &&
+    (jobError?.code === "PROVIDER_CREATE_UNCERTAIN" ||
+      jobError?.code === "PROVIDER_SUBMIT_INTERRUPTED");
   const canRetryGeneration =
     !!jobError &&
-    (currentJob?.status !== "uncertain" || isUnconfirmedSubmission) &&
+    (currentJob?.status !== "uncertain" || isUnresumableUncertain) &&
     ![
       "daily_limit_reached",
       "insufficient_balance",
@@ -1041,6 +1072,8 @@ export function Studio() {
       "provider_not_configured",
       "storage_not_configured",
     ].includes(jobError.code);
+  const canAbandonUncertain =
+    isUnresumableUncertain && !!activeJobId && abandonDailyLimit > 0;
   const showSoftTimeoutHint =
     aiWorking && currentJob?.softTimeoutReached === true;
   const generating = genState === "generating";
@@ -1295,13 +1328,13 @@ export function Studio() {
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]" />
                   <div className="min-w-0 flex-1">
                     <p className="font-bold">{genErrorMessage}</p>
-                    {jobError.message && (
+                    {jobError.message && jobError.code !== "USER_ABANDONED_UNCERTAIN" && (
                       <p className="mt-0.5 break-words text-[11px] text-[var(--muted)]">{jobError.message}</p>
                     )}
                   </div>
                 </div>
                 <div className="mt-2.5 flex flex-wrap gap-2">
-                  {currentJob?.status === "uncertain" && activeJobId && !isUnconfirmedSubmission && (
+                  {currentJob?.status === "uncertain" && activeJobId && !isUnresumableUncertain && (
                     <button
                       type="button"
                       onClick={() => void handleResumeJob()}
@@ -1309,6 +1342,17 @@ export function Studio() {
                       data-el="generation-resume"
                     >
                       {t("create.resumeQuery")}
+                    </button>
+                  )}
+                  {canAbandonUncertain && (
+                    <button
+                      type="button"
+                      onClick={() => void handleAbandonUncertain()}
+                      disabled={abandoning}
+                      className="min-h-[38px] rounded-full border border-[var(--line)] bg-[var(--chip-bg)] px-3 text-[12px] font-bold text-[var(--ink)] disabled:opacity-60"
+                      data-el="generation-abandon"
+                    >
+                      {abandoning ? t("create.abandoningRefund") : t("create.abandonRefund")}
                     </button>
                   )}
                   {canRetryGeneration && (

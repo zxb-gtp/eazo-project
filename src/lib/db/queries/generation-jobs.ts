@@ -2,7 +2,10 @@ import { and, asc, desc, eq, gte, inArray, isNull, notInArray, sql } from "drizz
 import { db } from "../client";
 import { generationJobs, type GenerationJob } from "../schema/generation-jobs";
 import type { GenerationCostAggregate } from "@/lib/music/cost-monitor";
-import type { ReserveGenerationOutcome } from "@/lib/music/generation-service";
+import type {
+  AbandonGenerationOutcome,
+  ReserveGenerationOutcome,
+} from "@/lib/music/generation-service";
 
 export type NewGenerationJob = typeof generationJobs.$inferInsert;
 
@@ -94,6 +97,96 @@ export async function findGenerationJobByClientRequestId(
     )
     .limit(1);
   return rows[0];
+}
+
+/**
+ * Abandons one owner-scoped `uncertain` job without a providerTaskId so its row
+ * moves to `canceled` (which is excluded from `countQuotaGenerationJobs`) and
+ * stops consuming today's quota. Uses the SAME per-user advisory transaction
+ * lock as `reserveGenerationJob` so concurrent abandons and new reservations
+ * serialize. The daily refund count is derived from `completedAt` (stamped with
+ * the action time on transition) + `errorCode`, requiring no schema migration
+ * and never changing on later acknowledges. Idempotent for already-abandoned rows.
+ */
+export async function abandonGenerationJob(
+  userId: string,
+  jobId: string,
+  options: {
+    since: Date;
+    dailyAbandonLimit: number;
+    now: Date;
+    abandonErrorCode: string;
+    message: string;
+  }
+): Promise<AbandonGenerationOutcome> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${userId}, 0))`);
+    const existing = await tx
+      .select()
+      .from(generationJobs)
+      .where(eq(generationJobs.id, jobId))
+      .limit(1);
+    const job = existing[0];
+    if (!job || job.userId !== userId) {
+      return { outcome: "not_found" };
+    }
+
+    const countAbandons = async (): Promise<number> => {
+      const rows = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(generationJobs)
+        .where(
+          and(
+            eq(generationJobs.userId, userId),
+            eq(generationJobs.status, "canceled"),
+            eq(generationJobs.errorCode, options.abandonErrorCode),
+            gte(generationJobs.completedAt, options.since)
+          )
+        );
+      return rows[0]?.count ?? 0;
+    };
+
+    if (job.status === "canceled" && job.errorCode === options.abandonErrorCode) {
+      const abandonsUsed = await countAbandons();
+      return { outcome: "already_abandoned", job, abandonsUsed };
+    }
+    if (job.status !== "uncertain" || job.providerTaskId !== null) {
+      return { outcome: "not_abandonable", job };
+    }
+
+    const countsToday = job.createdAt.getTime() >= options.since.getTime();
+    const abandonsUsed = await countAbandons();
+    if (
+      countsToday &&
+      (options.dailyAbandonLimit <= 0 || abandonsUsed >= options.dailyAbandonLimit)
+    ) {
+      return { outcome: "abandon_limit_reached", job, abandonsUsed };
+    }
+
+    const updated = await tx
+      .update(generationJobs)
+      .set({
+        status: "canceled",
+        errorCode: options.abandonErrorCode,
+        errorMessage: options.message,
+        completedAt: options.now,
+        updatedAt: options.now,
+        resultAcknowledgedAt: options.now,
+      })
+      .where(
+        and(
+          eq(generationJobs.id, jobId),
+          eq(generationJobs.userId, userId),
+          eq(generationJobs.status, "uncertain")
+        )
+      )
+      .returning();
+    return {
+      outcome: "abandoned",
+      job: updated[0] ?? job,
+      abandonsUsed: abandonsUsed + (countsToday ? 1 : 0),
+    };
+  });
 }
 
 /** Jobs that consume today's quota: failed/canceled attempts do not count. */

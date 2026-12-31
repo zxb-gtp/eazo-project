@@ -85,5 +85,5 @@
 
 ## 本轮未包含（此前讨论中仍待办）
 
-- 成本控制 P1：单用户在途并发上限、供应商熔断、存储失败重试上限、create 重试退避仅对 429 生效、HTTP 5xx 转 `uncertain` 不自动重试以防重复计费均已落地（全站硬预算拦截按用户选择不做，仅告警）。
+- 成本控制 P1：单用户在途并发上限、供应商熔断、存储失败重试上限、create 重试退避仅对 429 生效、HTTP 5xx 转 `uncertain` 不自动重试以防重复计费均已落地（全站硬预算拦截按用户选择不做，仅告警）。无 `providerTaskId` 的建单 `uncertain`（`PROVIDER_CREATE_UNCERTAIN` / `PROVIDER_SUBMIT_INTERRUPTED`）另支持用户主动「放弃退回次数」（`POST /api/generations/[id]/abandon`，默认每日限退 2 次，`GENERATION_DAILY_ABANDON_LIMIT` 可调/0 关闭）：仅释放本地当日配额，界面与文案明确提示「上游若已实际接单仍可能继续运行/计费」，并在落库 `errorMessage` 保留 `[request_id: ...]` 供向百炼提交工单核查。
 - 架构评审遗留「社区只取最新 50 条客户端筛选」已在同日后续提交完成，见 `docs/community-feed-query.md`。

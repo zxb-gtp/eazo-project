@@ -23,6 +23,7 @@ export async function GET(request: NextRequest) {
         used,
         remaining: Math.max(0, config.dailyLimit - used),
       },
+      abandon: { limit: config.dailyAbandonLimit },
       softTimeoutMs: config.softTimeoutMs,
     });
   } catch (error) {

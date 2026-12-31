@@ -50,6 +50,20 @@ export type ReserveGenerationOutcome =
   | { outcome: "limit_reached" }
   | { outcome: "too_many_active" };
 
+/**
+ * Error code stamped on `canceled` jobs after the owner explicitly abandons an
+ * unconfirmed submission to reclaim today's quota slot. Doubles as the audit
+ * marker for counting daily abandon refunds (via `completedAt`) without a schema change.
+ */
+export const ABANDONED_UNCERTAIN_ERROR_CODE = "USER_ABANDONED_UNCERTAIN";
+
+export type AbandonGenerationOutcome =
+  | { outcome: "abandoned"; job: GenerationJob; abandonsUsed: number }
+  | { outcome: "already_abandoned"; job: GenerationJob; abandonsUsed: number }
+  | { outcome: "abandon_limit_reached"; job: GenerationJob; abandonsUsed: number }
+  | { outcome: "not_abandonable"; job: GenerationJob }
+  | { outcome: "not_found" };
+
 export interface GenerationStore {
   findById(id: string): Promise<GenerationJob | undefined>;
   findByClientRequestId(
@@ -67,6 +81,26 @@ export interface GenerationStore {
     data: NewGenerationJob,
     quota: { since: Date; dailyLimit: number; maxActivePerUser: number }
   ): Promise<ReserveGenerationOutcome>;
+  /**
+   * Atomically abandons one owner-scoped `uncertain` job that has no
+   * `providerTaskId`, releasing its daily quota by moving it to `canceled`
+   * (errorCode = `abandonErrorCode`, `completedAt`/`resultAcknowledgedAt` = `now`).
+   * Must use the SAME per-user serialization lock as `reserve` so concurrent
+   * abandons and new reservations cannot over-issue quota or over-refund the
+   * daily abandon cap. Jobs created before `since` do not consume today's quota
+   * and therefore do not spend today's abandon-refund allowance.
+   */
+  abandon(
+    userId: string,
+    jobId: string,
+    options: {
+      since: Date;
+      dailyAbandonLimit: number;
+      now: Date;
+      abandonErrorCode: string;
+      message: string;
+    }
+  ): Promise<AbandonGenerationOutcome>;
   create(data: NewGenerationJob): Promise<GenerationJob>;
   update(id: string, patch: Partial<NewGenerationJob>): Promise<GenerationJob | undefined>;
   /** Active jobs (`queued` / `generating`) the sweeper may advance, oldest first. */
@@ -118,6 +152,8 @@ export interface GenerationRuntimeConfig {
   sweepBatchSize: number;
   /** Minimum gap between two post-request sweeps on one server instance. */
   sweepMinIntervalMs: number;
+  /** Max number of today's `uncertain` submissions a user may abandon to refund quota per day (0 disables). */
+  dailyAbandonLimit: number;
 }
 
 function readPositiveInt(
@@ -199,6 +235,7 @@ export function getGenerationRuntimeConfig(
       1_000,
       3_600_000
     ),
+    dailyAbandonLimit: readPositiveInt(env.GENERATION_DAILY_ABANDON_LIMIT, 2, 0, 50),
   };
 }
 
@@ -251,6 +288,16 @@ function isProviderCircuitFailure(error: HappyShrimpError): boolean {
     error.code === "provider_unreachable" ||
     error.code === "rate_limited"
   );
+}
+
+/**
+ * Persists the provider `request_id` at the FRONT of errorMessage so both DB
+ * forensics and `toPublicJob`'s 240-char preview keep the support trace id even
+ * when the upstream error message is very long.
+ */
+function formatCreateErrorMessage(error: HappyShrimpError): string | null {
+  const prefix = error.requestId ? `[request_id: ${error.requestId}] ` : "";
+  return truncate(`${prefix}${error.message}`, 1000);
 }
 
 /**
@@ -494,7 +541,7 @@ export class GenerationService {
         providerStatus: uncertain ? "UNKNOWN" : "FAILED",
         attemptCount: submitted.attempts,
         errorCode: uncertain ? "PROVIDER_CREATE_UNCERTAIN" : error.code,
-        errorMessage: truncate(error.message, 1000),
+        errorMessage: formatCreateErrorMessage(error),
         completedAt: uncertain ? null : nowDate,
       },
       { notify: false }
@@ -547,6 +594,17 @@ export class GenerationService {
         return { ok: true, taskId: result.taskId, status: result.status, attempts };
       } catch (error) {
         lastError = error;
+        if (
+          error instanceof HappyShrimpError &&
+          error.providerTaskId &&
+          isUncertainCreateError(error)
+        ) {
+          // Non-2xx (e.g. HTTP 5xx) response still carried a usable task_id: the
+          // provider already accepted the task. Attach to it and poll via getTask
+          // instead of marking uncertain or re-submitting a second paid task.
+          await this.providerBreaker.recordSuccess(this.now());
+          return { ok: true, taskId: error.providerTaskId, status: "PENDING", attempts };
+        }
         if (error instanceof HappyShrimpError && isProviderCircuitFailure(error)) {
           await this.providerBreaker.recordFailure(this.now());
         } else {
@@ -585,7 +643,12 @@ export class GenerationService {
     if (!job || job.userId !== userId) {
       throw new GenerationServiceError("not_found", 404, "Generation job not found");
     }
-    if (job.status === "uncertain" && options.resume && job.providerTaskId) {
+    if (
+      job.status === "uncertain" &&
+      options.resume &&
+      job.providerTaskId &&
+      job.errorCode !== "PROVIDER_CREATE_UNCERTAIN"
+    ) {
       const resumed = await this.store.update(job.id, {
         status: "generating",
         errorCode: null,
@@ -690,6 +753,58 @@ export class GenerationService {
       new Date(this.now())
     );
     return { acknowledged };
+  }
+
+  /**
+   * User-initiated "abandon & refund today's slot" for an unconfirmed submission
+   * (`uncertain` without a providerTaskId). Local accounting only: never calls
+   * the provider cancel API (unsupported for RUNNING tasks and impossible
+   * without a taskId) and never triggers a new task. Enforces the per-user daily
+   * refund cap (`GENERATION_DAILY_ABANDON_LIMIT`, Beijing-midnight reset).
+   */
+  async abandonUncertainJob(
+    userId: string,
+    jobId: string
+  ): Promise<{
+    job: GenerationJob;
+    alreadyAbandoned: boolean;
+    abandonLimit: number;
+    abandonRemaining: number;
+  }> {
+    if (!UUID_RE.test(jobId)) {
+      throw new GenerationServiceError("not_found", 404, "Generation job not found");
+    }
+    const nowDate = new Date(this.now());
+    const result = await this.store.abandon(userId, jobId, {
+      since: startOfShanghaiDay(this.now()),
+      dailyAbandonLimit: this.config.dailyAbandonLimit,
+      now: nowDate,
+      abandonErrorCode: ABANDONED_UNCERTAIN_ERROR_CODE,
+      message: "Abandoned by owner; local daily quota released (provider task status unknown)",
+    });
+    if (result.outcome === "not_found") {
+      throw new GenerationServiceError("not_found", 404, "Generation job not found");
+    }
+    if (result.outcome === "not_abandonable") {
+      throw new GenerationServiceError(
+        "job_not_abandonable",
+        409,
+        "Only an uncertain submission without a provider task id can be abandoned"
+      );
+    }
+    if (result.outcome === "abandon_limit_reached") {
+      throw new GenerationServiceError(
+        "abandon_limit_reached",
+        429,
+        "Daily abandon-refund limit reached"
+      );
+    }
+    return {
+      job: result.job,
+      alreadyAbandoned: result.outcome === "already_abandoned",
+      abandonLimit: this.config.dailyAbandonLimit,
+      abandonRemaining: Math.max(0, this.config.dailyAbandonLimit - result.abandonsUsed),
+    };
   }
 
   private async syncJob(job: GenerationJob): Promise<GenerationJob> {
@@ -1018,11 +1133,14 @@ export class GenerationService {
     return this.updateJob(job, {
       status: uncertain ? "uncertain" : "failed",
       providerStatus: uncertain ? "UNKNOWN" : "FAILED",
+      // Clear the previous duration-rejected task id: resume must never poll
+      // the old task or download its rejected audio after a failed replacement.
+      providerTaskId: uncertain ? null : job.providerTaskId,
       attemptCount: job.attemptCount + submitted.attempts,
       durationRetryCount: nextRetryCount,
       actualDurationMs: failure.actualDurationMs,
       errorCode: uncertain ? "PROVIDER_CREATE_UNCERTAIN" : error.code,
-      errorMessage: truncate(error.message, 1000),
+      errorMessage: formatCreateErrorMessage(error),
       lastPolledAt: nowDate,
       completedAt: uncertain ? null : nowDate,
     });
