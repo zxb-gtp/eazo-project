@@ -20,6 +20,7 @@ import {
   type HappyShrimpTaskResult,
 } from "./happyshrimp";
 import type { AudioStorage } from "./audio-storage";
+import type { ProviderCircuitBreaker } from "./provider-circuit-breaker";
 import type {
   UserNotificationPayload,
   UserNotifier,
@@ -120,10 +121,10 @@ export class MemoryStore implements GenerationStore {
 
   async reserve(
     data: NewGenerationJob,
-    quota: { since: Date; dailyLimit: number }
+    quota: { since: Date; dailyLimit: number; maxActivePerUser: number }
   ): Promise<ReserveGenerationOutcome> {
     // Synchronous critical section (matches the SQL advisory-lock transaction):
-    // existing row lookup, quota count and insert run before any await yields.
+    // existing row lookup, quota/active checks and insert run before any await yields.
     const existing = data.clientRequestId
       ? [...this.jobs.values()].find(
           (job) => job.userId === data.userId && job.clientRequestId === data.clientRequestId
@@ -138,6 +139,12 @@ export class MemoryStore implements GenerationStore {
         job.status !== "canceled"
     ).length;
     if (used >= quota.dailyLimit) return { outcome: "limit_reached" };
+    const active = [...this.jobs.values()].filter(
+      (job) =>
+        job.userId === data.userId &&
+        (job.status === "queued" || job.status === "generating")
+    ).length;
+    if (active >= quota.maxActivePerUser) return { outcome: "too_many_active" };
     return { outcome: "reserved", job: await this.create(data) };
   }
 
@@ -288,6 +295,7 @@ export function makeHarness(
     config?: Partial<GenerationRuntimeConfig>;
     alertNotifier?: CostAlertNotifier;
     userNotifier?: UserNotifier;
+    providerBreaker?: ProviderCircuitBreaker;
   } = {}
 ) {
   const store = new MemoryStore();
@@ -301,6 +309,7 @@ export function makeHarness(
     },
   };
   let nowMs = BASE_TIME;
+  const sleeps: number[] = [];
   const audioByUrl = new Map<string, Uint8Array>();
   const fetchAudio = (async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -316,13 +325,22 @@ export function makeHarness(
     fetchAudio,
     alertNotifier: options.alertNotifier ?? alertHarness.notifier,
     userNotifier,
+    providerBreaker: options.providerBreaker,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
     config: {
       dailyLimit: 3,
+      maxActivePerUser: 2,
       softTimeoutMs: 120_000,
       absoluteTimeoutMs: 600_000,
       pollFailureThreshold: 3,
       pollMinIntervalMs: 0,
       downloadMaxBytes: 20 * 1024 * 1024,
+      finalizeMaxAttempts: 5,
+      breakerFailureThreshold: 5,
+      breakerCooldownMs: 300_000,
+      createRetryBaseDelayMs: 500,
       submitStaleMs: 120_000,
       sweepBatchSize: 20,
       sweepMinIntervalMs: 60_000,
@@ -338,6 +356,7 @@ export function makeHarness(
     alerts: alertHarness.alerts,
     onceKeys: alertHarness.onceKeys,
     notifications,
+    sleeps,
     now: () => nowMs,
     setNow: (ms: number) => {
       nowMs = ms;

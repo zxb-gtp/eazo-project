@@ -54,7 +54,7 @@
 ## 验证
 
 - 单测 `src/lib/community/feed-query.test.ts`（11 项）：默认值、合法参数与关键词裁剪、非法枚举/超长关键词拒绝、limit 夹紧、序列化↔解析往返、通配符转义、模板模式集合（含旧别名与兜底）、`filterAndSortTracks` 关键词/模式/难度/BPM/排序语义，以及 BPM 区间上限必须落在 PostgreSQL `int4` 范围内的守护断言。
-- 回归：`npx tsx --test src/lib/community/feed-query.test.ts src/lib/moderation/moderation.test.ts src/lib/music/*.test.ts`（排除 bun:test 的 `happyshrimp.test.ts`）共 **77/77 通过**。
+- 回归：`npx tsx --test src/lib/community/feed-query.test.ts src/lib/moderation/moderation.test.ts src/lib/music/*.test.ts`（排除 bun:test 的 `happyshrimp.test.ts`，并包含新增的 `provider-circuit-breaker.test.ts`）共 **88/88 通过**（2026-12-31 P1 成本护栏完成后）。
 - `npx tsc --noEmit`、`npx eslint .`、`npx next build` 通过。
 - 本地 `next start -p 3100`（`EAZO_LOCAL_PREVIEW_MOCK=1`）接口实测：默认 6 首 `total=6`；`sort=hot` 首条为「超频心跳 220」；`mode=ring/trackless/lane` 分别 1/1/4 首；`difficulty=high` 1 首；`bpm=high` 2 首；`q=霓虹`、`q=night`、`q=NIGHT`、`q=NEON.RAIN` 各 1 首；`q=%25`（字面量 `%`）0 首；`limit=1000` 返回 `limit=100`；`sort=random` / `mode=sideways` / `bpm=fast` / 101 字关键词均 400；无命中返回 `total=0`。
 - 无头 Edge + CDP 实测广场交互：首屏 6 张卡片 → 选「圆盘」变 1 张「失重圆舞曲」+「筛选中 · 1 首作品」→ 重置回 6 张 → 搜索「霓虹」防抖后 1 张「霓虹夜行」+ 计数 → 搜索「zzzzzz」显示筛选空态与「0 首作品」→ 重新加载点「最热」首张变「超频心跳 220」；全程无页面异常。

@@ -28,6 +28,7 @@ import {
 import { parseAudioDurationMs, type AudioFormat } from "./audio-duration";
 import { sanitizeLyrics, sanitizeTimedLyrics } from "./lyrics";
 import { SignedUrlCache } from "./signed-url-cache";
+import { ProviderCircuitBreaker } from "./provider-circuit-breaker";
 import {
   createCostAlertNotifier,
   evaluateDailyCostAlert,
@@ -46,7 +47,8 @@ export type NewGenerationJob = typeof generationJobs.$inferInsert;
 export type ReserveGenerationOutcome =
   | { outcome: "reserved"; job: GenerationJob }
   | { outcome: "reused"; job: GenerationJob }
-  | { outcome: "limit_reached" };
+  | { outcome: "limit_reached" }
+  | { outcome: "too_many_active" };
 
 export interface GenerationStore {
   findById(id: string): Promise<GenerationJob | undefined>;
@@ -56,14 +58,14 @@ export interface GenerationStore {
   ): Promise<GenerationJob | undefined>;
   countQuotaUsage(userId: string, since: Date): Promise<number>;
   /**
-   * Atomically checks today's quota and inserts the job row that reserves the
-   * quota slot. Must serialize per user (e.g. advisory lock) so concurrent
-   * requests cannot both pass the check; returns `reused` when the
-   * (user, clientRequestId) pair already exists.
+   * Atomically checks today's quota, the per-user active-job cap and inserts
+   * the job row that reserves the quota slot. Must serialize per user (e.g.
+   * advisory lock) so concurrent requests cannot both pass the check; returns
+   * `reused` when the (user, clientRequestId) pair already exists.
    */
   reserve(
     data: NewGenerationJob,
-    quota: { since: Date; dailyLimit: number }
+    quota: { since: Date; dailyLimit: number; maxActivePerUser: number }
   ): Promise<ReserveGenerationOutcome>;
   create(data: NewGenerationJob): Promise<GenerationJob>;
   update(id: string, patch: Partial<NewGenerationJob>): Promise<GenerationJob | undefined>;
@@ -91,6 +93,8 @@ export class GenerationServiceError extends Error {
 
 export interface GenerationRuntimeConfig {
   dailyLimit: number;
+  /** Maximum queued/generating jobs a single user may have at once. */
+  maxActivePerUser: number;
   softTimeoutMs: number;
   absoluteTimeoutMs: number;
   pollFailureThreshold: number;
@@ -100,6 +104,14 @@ export interface GenerationRuntimeConfig {
   dailyBudgetCny: number;
   costAlertRatio: number;
   finalizeRetryAlertThreshold: number;
+  /** After this many consecutive finalize failures the job fails instead of retrying forever. */
+  finalizeMaxAttempts: number;
+  /** Consecutive provider-level create failures that open the circuit breaker. */
+  breakerFailureThreshold: number;
+  /** How long the create circuit stays open before a single half-open probe. */
+  breakerCooldownMs: number;
+  /** Base delay for exponential backoff between retryable create attempts (0 disables). */
+  createRetryBaseDelayMs: number;
   /** A reserved job still without a provider task id after this delay becomes uncertain. */
   submitStaleMs: number;
   /** Maximum active jobs advanced by one sweeper run. */
@@ -136,6 +148,7 @@ export function getGenerationRuntimeConfig(
 ): GenerationRuntimeConfig {
   return {
     dailyLimit: readPositiveInt(env.GENERATION_DAILY_LIMIT, 3, 1, 100),
+    maxActivePerUser: readPositiveInt(env.GENERATION_MAX_ACTIVE_PER_USER, 2, 1, 100),
     softTimeoutMs: readPositiveInt(env.GENERATION_SOFT_TIMEOUT_MS, 120_000, 1_000, 3_600_000),
     absoluteTimeoutMs: readPositiveInt(
       env.GENERATION_ABSOLUTE_TIMEOUT_MS,
@@ -158,6 +171,25 @@ export function getGenerationRuntimeConfig(
       3,
       1,
       100
+    ),
+    finalizeMaxAttempts: readPositiveInt(env.GENERATION_FINALIZE_MAX_ATTEMPTS, 5, 1, 100),
+    breakerFailureThreshold: readPositiveInt(
+      env.GENERATION_BREAKER_FAILURE_THRESHOLD,
+      5,
+      1,
+      100
+    ),
+    breakerCooldownMs: readPositiveInt(
+      env.GENERATION_BREAKER_COOLDOWN_MS,
+      300_000,
+      1_000,
+      3_600_000
+    ),
+    createRetryBaseDelayMs: readPositiveInt(
+      env.GENERATION_CREATE_RETRY_BASE_DELAY_MS,
+      500,
+      0,
+      10_000
     ),
     submitStaleMs: readPositiveInt(env.GENERATION_SUBMIT_STALE_MS, 120_000, 1_000, 3_600_000),
     sweepBatchSize: readPositiveInt(env.GENERATION_SWEEP_BATCH_SIZE, 20, 1, 100),
@@ -205,6 +237,24 @@ function isRetryableCreateError(error: HappyShrimpError): boolean {
     error.retryable &&
     (error.code === "rate_limited" || error.code === "provider_unavailable")
   );
+}
+
+/** Provider-level failures that count toward opening the create circuit breaker. */
+function isProviderCircuitFailure(error: HappyShrimpError): boolean {
+  return (
+    error.code === "provider_unavailable" ||
+    error.code === "provider_unreachable" ||
+    error.code === "rate_limited"
+  );
+}
+
+/**
+ * Exponential backoff before the next create retry. `attempt` is the number of
+ * the attempt that just failed (1-based); a zero base disables waiting.
+ */
+export function createRetryDelayMs(attempt: number, baseDelayMs: number): number {
+  if (baseDelayMs <= 0 || attempt < 1) return 0;
+  return Math.min(baseDelayMs * 2 ** Math.max(0, attempt - 1), 60_000);
 }
 
 const ACTIVE_JOB_STATUSES: ReadonlySet<string> = new Set(["queued", "generating"]);
@@ -263,6 +313,10 @@ export interface GenerationDeps {
   alertNotifier?: CostAlertNotifier;
   userNotifier?: UserNotifier;
   signedUrlCache?: SignedUrlCache;
+  /** Shared across service instances on one server process to actually trip the circuit. */
+  providerBreaker?: ProviderCircuitBreaker;
+  /** Injectable retry delay for tests; defaults to setTimeout. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 type SubmitCreateTaskResult =
@@ -285,6 +339,8 @@ export class GenerationService {
   private readonly alertNotifier: CostAlertNotifier;
   private readonly userNotifier: UserNotifier;
   private readonly signedUrlCache: SignedUrlCache;
+  private readonly providerBreaker: ProviderCircuitBreaker;
+  private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(deps: GenerationDeps) {
     this.store = deps.store;
@@ -296,6 +352,14 @@ export class GenerationService {
     this.alertNotifier = deps.alertNotifier ?? createCostAlertNotifier();
     this.userNotifier = deps.userNotifier ?? createUserNotifier();
     this.signedUrlCache = deps.signedUrlCache ?? new SignedUrlCache({ now: this.now });
+    this.providerBreaker =
+      deps.providerBreaker ??
+      new ProviderCircuitBreaker({
+        failureThreshold: this.config.breakerFailureThreshold,
+        cooldownMs: this.config.breakerCooldownMs,
+      });
+    this.sleep =
+      deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   }
 
   async getQuota(userId: string): Promise<GenerationQuota> {
@@ -370,7 +434,11 @@ export class GenerationService {
         updatedAt: nowDate,
         completedAt: null,
       },
-      { since: startOfShanghaiDay(nowMs), dailyLimit: this.config.dailyLimit }
+      {
+        since: startOfShanghaiDay(nowMs),
+        dailyLimit: this.config.dailyLimit,
+        maxActivePerUser: this.config.maxActivePerUser,
+      }
     );
     if (reserved.outcome === "reused") return { job: reserved.job, reused: true };
     if (reserved.outcome === "limit_reached") {
@@ -378,6 +446,13 @@ export class GenerationService {
         "daily_limit_reached",
         429,
         "Daily generation limit reached"
+      );
+    }
+    if (reserved.outcome === "too_many_active") {
+      throw new GenerationServiceError(
+        "too_many_active_jobs",
+        429,
+        "Too many generations in progress for this user"
       );
     }
     const job = reserved.job;
@@ -441,6 +516,18 @@ export class GenerationService {
     makeInstrumental: boolean
   ): Promise<SubmitCreateTaskResult> {
     const client = this.requireClient();
+    const acquiredAt = this.now();
+    if (!this.providerBreaker.tryAcquire(acquiredAt)) {
+      return {
+        ok: false,
+        error: new HappyShrimpError({
+          code: "provider_circuit_open",
+          message:
+            "AI provider is temporarily unavailable after repeated failures; try again later",
+        }),
+        attempts: 0,
+      };
+    }
     let attempts = 0;
     let lastError: unknown = null;
     while (attempts < HAPPYSHRIMP_MAX_ATTEMPTS) {
@@ -451,14 +538,24 @@ export class GenerationService {
           makeInstrumental,
           enableAigcWatermark: true,
         });
+        this.providerBreaker.recordSuccess();
         return { ok: true, taskId: result.taskId, status: result.status, attempts };
       } catch (error) {
         lastError = error;
+        if (error instanceof HappyShrimpError && isProviderCircuitFailure(error)) {
+          this.providerBreaker.recordFailure(this.now());
+        } else {
+          // Provider answered (request-level error) or failed in a non-circuit way.
+          this.providerBreaker.recordSuccess();
+        }
         if (
           attempts < HAPPYSHRIMP_MAX_ATTEMPTS &&
           error instanceof HappyShrimpError &&
-          isRetryableCreateError(error)
+          isRetryableCreateError(error) &&
+          !this.providerBreaker.isBlocked(this.now())
         ) {
+          const delayMs = createRetryDelayMs(attempts, this.config.createRetryBaseDelayMs);
+          if (delayMs > 0) await this.sleep(delayMs);
           continue;
         }
         break;
@@ -932,16 +1029,24 @@ export class GenerationService {
     message: string,
     nowDate: Date
   ): Promise<GenerationJob> {
-    const failures = job.consecutivePollFailures + 1;
+    // Only consecutive finalize failures count toward the cap; poll failures
+    // from before the provider reported SUCCEEDED must not shorten it.
+    const priorFinalizeFailures =
+      job.providerStatus === "SUCCEEDED" ? job.consecutivePollFailures : 0;
+    const failures = priorFinalizeFailures + 1;
+    const exhausted = failures >= this.config.finalizeMaxAttempts;
     const updated = await this.updateJob(job, {
-      // Provider already succeeded; keep polling so a transient download/storage
-      // failure can recover without creating a second paid task.
-      status: "generating",
+      // Provider already succeeded; keep polling while retries remain so a
+      // transient download/storage failure can recover without a second paid task.
+      // Once the retry cap is reached, fail the job (releasing quota) instead
+      // of retrying until the absolute timeout.
+      status: exhausted ? "failed" : "generating",
       providerStatus: "SUCCEEDED",
       consecutivePollFailures: failures,
-      errorCode: code,
+      errorCode: exhausted ? `${code}_EXHAUSTED` : code,
       errorMessage: truncate(message, 1000),
       lastPolledAt: nowDate,
+      ...(exhausted ? { completedAt: nowDate } : {}),
     });
     if (failures === this.config.finalizeRetryAlertThreshold) {
       void this.alertNotifier

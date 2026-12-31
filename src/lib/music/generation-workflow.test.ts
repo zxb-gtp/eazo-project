@@ -35,7 +35,8 @@ async function createSucceededJob(
 }
 
 test("concurrent createJob calls reserve quota atomically before any provider call completes", async () => {
-  const h = makeHarness();
+  // Per-user active cap is covered separately; keep it above the daily limit here.
+  const h = makeHarness({ config: { maxActivePerUser: 5 } });
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -92,6 +93,52 @@ test("concurrent createJob calls reserve quota atomically before any provider ca
   });
   assert.equal(replay.reused, true);
   assert.equal(h.provider.createInputs.length, 3);
+});
+
+test("concurrent createJob calls enforce the per-user active cap atomically", async () => {
+  const h = makeHarness();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  h.provider.onCreateTask = () => gate;
+
+  const attempts = Array.from({ length: 4 }, (_, i) =>
+    h.service
+      .createJob({
+        userId: "u-active-concurrent",
+        prompt: "并发在途上限",
+        makeInstrumental: true,
+        clientRequestId: `req-active-${String(i).padStart(4, "0")}`,
+      })
+      .then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error })
+      )
+  );
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(h.provider.createInputs.length, 2);
+
+  release();
+  const results = await Promise.all(attempts);
+  const fulfilled = results.filter((r) => r.ok);
+  const rejected = results.filter((r) => !r.ok);
+  assert.equal(fulfilled.length, 2);
+  assert.equal(rejected.length, 2);
+  for (const r of rejected) {
+    assert.equal(r.ok, false);
+    if (!r.ok) {
+      assert.ok(r.error instanceof GenerationServiceError);
+      assert.equal((r.error as GenerationServiceError).code, "too_many_active_jobs");
+    }
+  }
+  assert.equal(h.provider.createInputs.length, 2);
+  assert.deepEqual(await h.service.getQuota("u-active-concurrent"), {
+    limit: 3,
+    used: 2,
+    remaining: 1,
+  });
 });
 
 test("sweepActiveJobs advances active jobs, fires notifyUser once per terminal result, and skips finished jobs", async () => {

@@ -19,11 +19,13 @@ export async function createGenerationJobRecord(values: NewGenerationJob): Promi
  * paid provider call. A per-user advisory transaction lock serializes the
  * check-then-insert so concurrent POST /api/generations cannot over-issue
  * provider tasks; other users are never blocked. Existing (user,
- * clientRequestId) pairs are returned as `reused` without inserting.
+ * clientRequestId) pairs are returned as `reused` without inserting. After the
+ * daily quota check, a user already holding `maxActivePerUser` active
+ * (`queued` / `generating`) jobs is rejected with `too_many_active`.
  */
 export async function reserveGenerationJob(
   values: NewGenerationJob,
-  quota: { since: Date; dailyLimit: number }
+  quota: { since: Date; dailyLimit: number; maxActivePerUser: number }
 ): Promise<ReserveGenerationOutcome> {
   const userId = values.userId;
   const clientRequestId = values.clientRequestId ?? null;
@@ -54,6 +56,18 @@ export async function reserveGenerationJob(
       );
     if ((rows[0]?.count ?? 0) >= quota.dailyLimit) {
       return { outcome: "limit_reached" } as const;
+    }
+    const activeRows = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(generationJobs)
+      .where(
+        and(
+          eq(generationJobs.userId, userId),
+          inArray(generationJobs.status, ACTIVE_JOB_STATUSES)
+        )
+      );
+    if ((activeRows[0]?.count ?? 0) >= quota.maxActivePerUser) {
+      return { outcome: "too_many_active" } as const;
     }
     const inserted = await tx.insert(generationJobs).values(values).returning();
     return { outcome: "reserved", job: inserted[0] } as const;

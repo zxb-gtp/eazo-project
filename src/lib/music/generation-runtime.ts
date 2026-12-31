@@ -21,8 +21,10 @@ import {
   GenerationService,
   GenerationServiceError,
   getGenerationRuntimeConfig,
+  type GenerationRuntimeConfig,
   type GenerationStore,
 } from "./generation-service";
+import { ProviderCircuitBreaker } from "./provider-circuit-breaker";
 import { createSweepThrottle, type SweepThrottle } from "./sweep-scheduler";
 
 export const drizzleGenerationStore: GenerationStore = {
@@ -37,6 +39,28 @@ export const drizzleGenerationStore: GenerationStore = {
   acknowledgeResults: acknowledgeGenerationResults,
   costSummarySince: getGenerationCostSummarySince,
 };
+
+let processCircuitBreaker: { key: string; breaker: ProviderCircuitBreaker } | null = null;
+
+/**
+ * One circuit breaker per server process: `getGenerationService()` creates a
+ * new service per request, so breaker state must live at module scope to
+ * actually short-circuit paid calls across requests. Multi-instance
+ * deployments keep independent breakers per instance (see docs).
+ */
+function getProcessProviderBreaker(config: GenerationRuntimeConfig): ProviderCircuitBreaker {
+  const key = `${config.breakerFailureThreshold}:${config.breakerCooldownMs}`;
+  if (!processCircuitBreaker || processCircuitBreaker.key !== key) {
+    processCircuitBreaker = {
+      key,
+      breaker: new ProviderCircuitBreaker({
+        failureThreshold: config.breakerFailureThreshold,
+        cooldownMs: config.breakerCooldownMs,
+      }),
+    };
+  }
+  return processCircuitBreaker.breaker;
+}
 
 /** Builds the production service; throws GenerationServiceError when provider config is missing. */
 export function getGenerationService(
@@ -55,11 +79,13 @@ export function getGenerationService(
     }
     throw error;
   }
+  const config = getGenerationRuntimeConfig(env);
   return new GenerationService({
     store: drizzleGenerationStore,
     client,
     storage: getAudioStorage(env),
-    config: getGenerationRuntimeConfig(env),
+    config,
+    providerBreaker: getProcessProviderBreaker(config),
     alertNotifier: createCostAlertNotifier({ webhookUrl: env.COST_ALERT_WEBHOOK_URL }),
   });
 }

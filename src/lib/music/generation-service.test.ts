@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { GenerationServiceError } from "./generation-service";
+import { createRetryDelayMs, GenerationServiceError } from "./generation-service";
 import type { HappyShrimpTaskResult } from "./happyshrimp";
 import {
   BASE_TIME,
@@ -70,7 +70,8 @@ test("validation and missing storage fail before any provider call", async () =>
 });
 
 test("daily quota rejects the 4th job and failed jobs do not consume quota", async () => {
-  const h = makeHarness();
+  // Active concurrency cap is covered separately; lift it so this test targets the daily quota.
+  const h = makeHarness({ config: { maxActivePerUser: 3 } });
   for (let i = 0; i < 3; i++) {
     h.provider.createOutcomes.push({
       ok: false,
@@ -124,6 +125,7 @@ test("create retries one definite rate-limit, but marks unreachable submission u
   assert.equal(retried.job.status, "queued");
   assert.equal(retried.job.attemptCount, 2);
   assert.equal(retried.job.providerTaskId, "task-retry");
+  assert.deepEqual(h.sleeps, [500], "retryable rate limit waits the configured base backoff");
 
   h.provider.createOutcomes.push({
     ok: false,
@@ -268,6 +270,259 @@ test("transient storage failure keeps job generating and recovers without a seco
   assert.equal(second.errorCode, null);
   assert.equal(h.storage.objects.size, 1);
   assert.equal(h.provider.createInputs.length, 1);
+});
+
+test("default per-user active cap rejects extra concurrent jobs without quota or provider spend", async () => {
+  const h = makeHarness();
+  const first = await h.service.createJob({
+    userId: "u-cap",
+    prompt: "第一首",
+    makeInstrumental: true,
+    clientRequestId: "req-cap-0001",
+  });
+  await h.service.createJob({
+    userId: "u-cap",
+    prompt: "第二首",
+    makeInstrumental: true,
+    clientRequestId: "req-cap-0002",
+  });
+  await assert.rejects(
+    () =>
+      h.service.createJob({
+        userId: "u-cap",
+        prompt: "第三首",
+        makeInstrumental: true,
+        clientRequestId: "req-cap-0003",
+      }),
+    (error: unknown) =>
+      error instanceof GenerationServiceError &&
+      error.code === "too_many_active_jobs" &&
+      error.httpStatus === 429
+  );
+  assert.equal(h.provider.createInputs.length, 2);
+  assert.deepEqual(await h.service.getQuota("u-cap"), { limit: 3, used: 2, remaining: 1 });
+
+  // Idempotent replay is still served while at the active cap.
+  const replay = await h.service.createJob({
+    userId: "u-cap",
+    prompt: "第一首",
+    makeInstrumental: true,
+    clientRequestId: "req-cap-0001",
+  });
+  assert.equal(replay.reused, true);
+  assert.equal(replay.job.id, first.job.id);
+  assert.equal(h.provider.createInputs.length, 2);
+
+  // Finishing one job frees the active slot and a new job is accepted.
+  h.provider.getTaskImpl = async (taskId) => ({
+    taskId,
+    status: "FAILED",
+    code: "InvalidParameter",
+    message: "bad",
+  });
+  h.setNow(BASE_TIME + 5_000);
+  const finished = await h.service.getJob("u-cap", first.job.id);
+  assert.equal(finished.status, "failed");
+  const third = await h.service.createJob({
+    userId: "u-cap",
+    prompt: "第三首",
+    makeInstrumental: true,
+    clientRequestId: "req-cap-0003",
+  });
+  assert.equal(third.reused, false);
+  assert.equal(third.job.status, "queued");
+  assert.equal(h.provider.createInputs.length, 3);
+});
+
+test("create retry backoff waits the configured base delay and skips non-retryable errors", async () => {
+  const h = makeHarness({ config: { createRetryBaseDelayMs: 250 } });
+  h.provider.createOutcomes.push(
+    { ok: false, error: providerError("rate_limited", "busy", 429, true) },
+    { ok: true, result: { taskId: "task-backoff", status: "PENDING" } }
+  );
+  const { job } = await h.service.createJob({
+    userId: "u-backoff",
+    prompt: "退避",
+    makeInstrumental: true,
+    clientRequestId: "req-backoff-0001",
+  });
+  assert.equal(job.status, "queued");
+  assert.equal(job.attemptCount, 2);
+  assert.deepEqual(h.sleeps, [250]);
+
+  h.provider.createOutcomes.push({
+    ok: false,
+    error: providerError("invalid_request", "bad prompt", 400),
+  });
+  const failed = await h.service.createJob({
+    userId: "u-backoff-other",
+    prompt: "坏请求",
+    makeInstrumental: true,
+    clientRequestId: "req-backoff-0002",
+  });
+  assert.equal(failed.job.status, "failed");
+  assert.equal(failed.job.errorCode, "invalid_request");
+  assert.deepEqual(h.sleeps, [250], "non-retryable failures never wait");
+});
+
+test("5xx create failure still retries once with backoff (current duplicate-billing policy)", async () => {
+  const h = makeHarness();
+  h.provider.createOutcomes.push(
+    { ok: false, error: providerError("provider_unavailable", "upstream 503", 503, true) },
+    { ok: true, result: { taskId: "task-5xx-retry", status: "PENDING" } }
+  );
+  const { job } = await h.service.createJob({
+    userId: "u-5xx",
+    prompt: "上游 5xx",
+    makeInstrumental: true,
+    clientRequestId: "req-5xx-0001",
+  });
+  assert.equal(job.status, "queued");
+  assert.equal(job.attemptCount, 2);
+  assert.equal(job.providerTaskId, "task-5xx-retry");
+  assert.deepEqual(h.sleeps, [500]);
+  assert.equal(h.provider.createInputs.length, 2);
+});
+
+test("createRetryDelayMs grows exponentially, caps at 60s and disables on zero base", () => {
+  assert.equal(createRetryDelayMs(1, 500), 500);
+  assert.equal(createRetryDelayMs(2, 500), 1_000);
+  assert.equal(createRetryDelayMs(3, 500), 2_000);
+  assert.equal(createRetryDelayMs(10, 500), 60_000);
+  assert.equal(createRetryDelayMs(1, 0), 0);
+  assert.equal(createRetryDelayMs(0, 500), 0);
+});
+
+test("provider circuit breaker opens after consecutive failures, blocks paid creates, and recovers via one probe", async () => {
+  const h = makeHarness({ config: { breakerFailureThreshold: 2, breakerCooldownMs: 60_000 } });
+  // A request-level error means the provider answered: it must not count toward opening.
+  h.provider.createOutcomes.push({
+    ok: false,
+    error: providerError("invalid_request", "bad prompt", 400),
+  });
+  const rejected = await h.service.createJob({
+    userId: "u-cb0",
+    prompt: "坏参数",
+    makeInstrumental: true,
+    clientRequestId: "req-cb-0000",
+  });
+  assert.equal(rejected.job.status, "failed");
+  assert.equal(rejected.job.errorCode, "invalid_request");
+
+  // Two unreachable submissions open the circuit.
+  for (const [index, requestId] of ["req-cb-0001", "req-cb-0002"].entries()) {
+    h.provider.createOutcomes.push({
+      ok: false,
+      error: providerError("provider_unreachable", "timeout", undefined, true),
+    });
+    const { job } = await h.service.createJob({
+      userId: `u-cb${index + 1}`,
+      prompt: "断网",
+      makeInstrumental: true,
+      clientRequestId: requestId,
+    });
+    assert.equal(job.status, "uncertain");
+  }
+  assert.equal(h.provider.createInputs.length, 3);
+
+  // While open, createJob fails fast without calling the provider or consuming quota.
+  const blocked = await h.service.createJob({
+    userId: "u-cb3",
+    prompt: "熔断",
+    makeInstrumental: true,
+    clientRequestId: "req-cb-0003",
+  });
+  assert.equal(blocked.job.status, "failed");
+  assert.equal(blocked.job.errorCode, "provider_circuit_open");
+  assert.equal(blocked.job.attemptCount, 0);
+  assert.equal(blocked.job.providerTaskId, null);
+  assert.equal(h.provider.createInputs.length, 3);
+  assert.deepEqual(await h.service.getQuota("u-cb3"), { limit: 3, used: 0, remaining: 3 });
+
+  // Cooldown elapsed: a failed half-open probe re-opens the circuit immediately.
+  h.setNow(h.now() + 60_000);
+  h.provider.createOutcomes.push({
+    ok: false,
+    error: providerError("provider_unreachable", "still down", undefined, true),
+  });
+  const probeFailed = await h.service.createJob({
+    userId: "u-cb4",
+    prompt: "探针",
+    makeInstrumental: true,
+    clientRequestId: "req-cb-0004",
+  });
+  assert.equal(probeFailed.job.status, "uncertain");
+  assert.equal(h.provider.createInputs.length, 4);
+  const blockedAgain = await h.service.createJob({
+    userId: "u-cb5",
+    prompt: "再熔断",
+    makeInstrumental: true,
+    clientRequestId: "req-cb-0005",
+  });
+  assert.equal(blockedAgain.job.status, "failed");
+  assert.equal(blockedAgain.job.errorCode, "provider_circuit_open");
+  assert.equal(h.provider.createInputs.length, 4);
+
+  // Next cooldown: a successful probe closes the circuit and normal creation resumes.
+  h.setNow(h.now() + 60_000);
+  const recovered = await h.service.createJob({
+    userId: "u-cb6",
+    prompt: "恢复",
+    makeInstrumental: true,
+    clientRequestId: "req-cb-0006",
+  });
+  assert.equal(recovered.job.status, "queued");
+  assert.equal(h.provider.createInputs.length, 5);
+  const normal = await h.service.createJob({
+    userId: "u-cb7",
+    prompt: "正常",
+    makeInstrumental: true,
+    clientRequestId: "req-cb-0007",
+  });
+  assert.equal(normal.job.status, "queued");
+  assert.equal(h.provider.createInputs.length, 6);
+});
+
+test("finalize retries stop at the configured cap, fail the job and release quota", async () => {
+  const h = makeHarness({
+    config: { finalizeRetryAlertThreshold: 2, finalizeMaxAttempts: 3 },
+  });
+  const { job } = await h.service.createJob({
+    userId: "u-fin2",
+    prompt: "存储失败上限",
+    makeInstrumental: true,
+    clientRequestId: "req-fin2-0001",
+  });
+  const audioUrl = "https://provider.example.test/fin2.wav";
+  h.audioByUrl.set(audioUrl, makeWav(50_000));
+  h.provider.getTaskImpl = async (taskId) => ({ taskId, status: "SUCCEEDED", audioUrl });
+  h.storage.failPuts = 10;
+
+  for (let i = 0; i < 2; i++) {
+    h.setNow(h.now() + 5_000);
+    const synced = await h.service.getJob("u-fin2", job.id);
+    assert.equal(synced.status, "generating");
+    assert.equal(synced.errorCode, "AUDIO_STORAGE_FAILED");
+  }
+  assert.equal(h.alerts.filter((alert) => alert.type === "finalize_retry_spike").length, 1);
+
+  h.setNow(h.now() + 5_000);
+  const failed = await h.service.getJob("u-fin2", job.id);
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.errorCode, "AUDIO_STORAGE_FAILED_EXHAUSTED");
+  assert.equal(failed.providerStatus, "SUCCEEDED");
+  assert.equal(failed.completedAt instanceof Date, true);
+  assert.equal(failed.audioStorageKey, null);
+  assert.deepEqual(await h.service.getQuota("u-fin2"), { limit: 3, used: 0, remaining: 3 });
+  assert.equal(h.notifications.length, 1);
+  assert.equal(h.notifications[0].payload.status, "failed");
+  const providerCallsAfterFailure = h.provider.getCalls.length;
+
+  // Terminal failed jobs are no longer swept or retried.
+  const sweep = await h.service.sweepActiveJobs();
+  assert.equal(sweep.scanned, 0);
+  assert.equal(h.provider.getCalls.length, providerCallsAfterFailure);
+  assert.equal(h.storage.objects.size, 0);
 });
 
 test("120s is a soft hint while 10min absolute limit becomes WAIT_TIMEOUT without polling", async () => {
