@@ -52,11 +52,16 @@ export const tracks = pgTable(
     // V1 timed lyrics (PRD v1.2): copied from the source generation job when publishing AI tracks.
     lyrics: text("lyrics"),
     timedLyrics: jsonb("timed_lyrics").$type<GenerationTimedLyric[]>(),
+    // V1 compliance baseline: soft-delete marker for takedown. Public reads filter status='visible'.
+    status: varchar("status", { length: 16 }).notNull().default("visible"),
+    hiddenAt: timestamp("hidden_at"),
+    hiddenReason: text("hidden_reason"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => ({
     createdAtIdx: index("tracks_created_at_idx").on(table.createdAt),
     userIdIdx: index("tracks_user_id_idx").on(table.userId),
+    statusCreatedAtIdx: index("tracks_status_created_at_idx").on(table.status, table.createdAt),
     generationJobIdx: uniqueIndex("tracks_generation_job_id_idx").on(table.generationJobId),
   })
 );

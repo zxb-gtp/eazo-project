@@ -1,6 +1,7 @@
 import { request } from "./request";
 import type { TrackWithLike } from "@/lib/db/queries/tracks";
 import type { Track } from "@/lib/db/schema/tracks";
+import type { ReportReason } from "@/lib/moderation/moderation";
 
 export interface PublishTrackInput {
   title: string;
@@ -58,4 +59,36 @@ export async function fetchMyTracks(): Promise<Track[]> {
   if (!res.ok) throw new Error("tracks_unavailable");
   const body = (await res.json()) as { ok: boolean; tracks: Track[] };
   return body.tracks;
+}
+
+export interface ReportTrackInput {
+  reason: ReportReason;
+  detail?: string;
+}
+
+export interface ReportTrackResult {
+  /** True when this user had already reported the track earlier. */
+  duplicate: boolean;
+  reportId?: string;
+}
+
+/** Submits a content report for a track. Requires a signed-in user. */
+export async function reportTrack(
+  trackId: string,
+  input: ReportTrackInput
+): Promise<ReportTrackResult> {
+  const res = await request(`/api/tracks/${trackId}/report`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const body = (await res.json().catch(() => null)) as {
+    ok?: boolean;
+    error?: string;
+    duplicate?: boolean;
+    report?: { id?: string };
+  } | null;
+  if (res.status === 401) throw new Error("sign_in_required");
+  if (!res.ok) throw new Error(body?.error ?? "report_failed");
+  return { duplicate: Boolean(body?.duplicate), reportId: body?.report?.id };
 }

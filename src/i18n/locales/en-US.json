@@ -227,6 +227,7 @@
     "loadingAi": "Loading AI track…",
     "localFallback": "AI audio is unavailable — using local synth instead",
     "lyricsLabel": "Lyrics",
+    "aiBadge": "AI generated",
     "lanes": "Lane {{n}}",
     "laneN": "Lane {{n}}",
     "hintKeys": "Keys {{keys}} · or tap the screen",
@@ -296,6 +297,7 @@
     "generatedTag": "AI made",
     "localSynthTag": "Local synth",
     "importedTag": "Imported",
+    "takenDownTag": "Taken down",
     "retry": "Retry",
     "emptyCta": "Make your first track",
     "errorTitle": "Couldn't load your tracks",
@@ -306,5 +308,32 @@
     "remix": "Remix",
     "signInTitle": "Sign in to see your tracks",
     "signInDesc": "Your list loads right here after sign-in — no page jump."
+  },
+  "report": {
+    "entry": "Report",
+    "entryTrack": "Report this track",
+    "title": "Report track",
+    "subtitle": "Choose a reason — we'll review it as soon as possible.",
+    "subtitleFor": "Report “{{title}}” — choose a reason and we'll review it as soon as possible.",
+    "reasonLabel": "Reason",
+    "reason": {
+      "sexual": "Sexual content",
+      "violence": "Violence",
+      "hate": "Hate or discrimination",
+      "illegal": "Illegal content",
+      "copyright": "Copyright infringement",
+      "privacy": "Privacy violation",
+      "spam": "Spam",
+      "other": "Other"
+    },
+    "detailLabel": "Details (optional)",
+    "detailPlaceholder": "Describe the issue (up to 500 characters)",
+    "counter": "{{n}}/500",
+    "submit": "Submit report",
+    "submitting": "Submitting…",
+    "success": "Report submitted. We'll review it shortly.",
+    "alreadyReported": "You already reported this track — we're on it.",
+    "detailTooLong": "Details must be 500 characters or fewer",
+    "failed": "Couldn't submit the report. Please try again."
   }
 }

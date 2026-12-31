@@ -37,23 +37,32 @@ const baseSelect = {
   hasVocals: tracks.hasVocals,
   lyrics: tracks.lyrics,
   timedLyrics: tracks.timedLyrics,
+  status: tracks.status,
+  hiddenAt: tracks.hiddenAt,
+  hiddenReason: tracks.hiddenReason,
   createdAt: tracks.createdAt,
 };
 
-/** Public DTO: strips private storage coordinates before returning a track over HTTP. */
-export function stripTrackSecrets<T extends { audioStorageKey?: unknown }>(
-  track: T
-): Omit<T, "audioStorageKey"> {
-  const { audioStorageKey, ...safe } = track;
+/** Public DTO: strips private storage coordinates and internal moderation notes over HTTP. */
+export function stripTrackSecrets<
+  T extends { audioStorageKey?: unknown; hiddenReason?: unknown },
+>(track: T): Omit<T, "audioStorageKey" | "hiddenReason"> {
+  const { audioStorageKey, hiddenReason, ...safe } = track;
   void audioStorageKey;
+  void hiddenReason;
   return safe;
 }
 
-/** Public feed, newest first. Optionally annotates the viewer's liked state. */
+/** Public feed, newest first (hidden tracks are excluded). Optionally annotates the viewer's liked state. */
 export async function listTracks(opts: { viewerId?: string; limit?: number } = {}) {
   if (previewMockEnabled()) return getMockTracks(opts.limit ?? 50);
   const limit = Math.min(opts.limit ?? 50, 100);
-  const rows = await db.select(baseSelect).from(tracks).orderBy(desc(tracks.createdAt)).limit(limit);
+  const rows = await db
+    .select(baseSelect)
+    .from(tracks)
+    .where(eq(tracks.status, "visible"))
+    .orderBy(desc(tracks.createdAt))
+    .limit(limit);
 
   const likedSet = new Set<string>();
   if (opts.viewerId && rows.length) {
@@ -68,9 +77,20 @@ export async function listTracks(opts: { viewerId?: string; limit?: number } = {
   return rows.map((r) => ({ ...r, liked: likedSet.has(r.id) })) satisfies TrackWithLike[];
 }
 
-export async function getTrackById(id: string): Promise<Track | undefined> {
+/**
+ * Looks up a track by id. By default only `visible` tracks are returned, so
+ * hidden (taken-down) tracks disappear from play pages and MCP reads; pass
+ * `includeHidden` for owner/internal paths.
+ */
+export async function getTrackById(
+  id: string,
+  opts: { includeHidden?: boolean } = {}
+): Promise<Track | undefined> {
   if (previewMockEnabled()) return getMockTrackById(id);
-  const rows = await db.select().from(tracks).where(eq(tracks.id, id)).limit(1);
+  const where = opts.includeHidden
+    ? eq(tracks.id, id)
+    : and(eq(tracks.id, id), eq(tracks.status, "visible"));
+  const rows = await db.select().from(tracks).where(where).limit(1);
   return rows[0];
 }
 
@@ -151,24 +171,32 @@ export async function listMyTracks(userId: string): Promise<Track[]> {
 
 /**
  * 历史总榜：按 likesCount 降序取 Top N（只读，不查 track_likes，不返回 liked）。
- * limit 被夹在 [1, 10]，避免异常入参导致全表扫描。
+ * limit 被夹在 [1, 10]，避免异常入参导致全表扫描。已下架（hidden）的作品不参与。
  */
 export async function listTopLikedTracks(limit = 3): Promise<Track[]> {
   return db
     .select(baseSelect)
     .from(tracks)
+    .where(eq(tracks.status, "visible"))
     .orderBy(desc(tracks.likesCount))
     .limit(Math.min(Math.max(limit, 1), 10));
 }
 
 /**
  * Toggles a like for (userId, trackId) and keeps tracks.likesCount in sync.
- * Returns the new liked state and the fresh counter.
+ * Returns null when the track does not exist or has been hidden (下架).
  */
 export async function toggleTrackLike(
   userId: string,
   trackId: string
 ): Promise<{ liked: boolean; likesCount: number } | null> {
+  const visible = await db
+    .select({ id: tracks.id })
+    .from(tracks)
+    .where(and(eq(tracks.id, trackId), eq(tracks.status, "visible")))
+    .limit(1);
+  if (!visible.length) return null;
+
   const existing = await db
     .select({ id: trackLikes.id })
     .from(trackLikes)
@@ -194,9 +222,13 @@ export async function toggleTrackLike(
   return { liked: true, likesCount: rows[0]?.likesCount ?? 1 };
 }
 
-export async function incrementTrackPlays(trackId: string): Promise<void> {
-  await db
+/** Counts a play only for visible tracks; returns false when missing or hidden. */
+export async function incrementTrackPlays(trackId: string): Promise<boolean> {
+  if (previewMockEnabled()) return Boolean(getMockTrackById(trackId));
+  const rows = await db
     .update(tracks)
-          .set({ playsCount: sql`${tracks.playsCount} + 1` })
-    .where(eq(tracks.id, trackId));
+    .set({ playsCount: sql`${tracks.playsCount} + 1` })
+    .where(and(eq(tracks.id, trackId), eq(tracks.status, "visible")))
+    .returning({ id: tracks.id });
+  return rows.length > 0;
 }

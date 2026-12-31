@@ -13,6 +13,7 @@ import {
   type FeedFilters,
 } from "@/lib/community/filter-tracks";
 import type { TrackWithLike } from "@/lib/db/queries/tracks";
+import { ReportTrackDialog } from "@/components/moderation/report-track-dialog";
 import { FeedFiltersPanel } from "./feed-filters";
 import { FeedToolbar } from "./feed-toolbar";
 import { TrackCard } from "./track-card";
@@ -32,6 +33,7 @@ export function Feed() {
   const [rawTracks, setRawTracks] = useState<TrackWithLike[] | null>(null);
   const [filters, setFilters] = useState<FeedFilters>(DEFAULT_FILTERS);
   const [error, setError] = useState(false);
+  const [reportTrackId, setReportTrackId] = useState<string | null>(null);
 
   const visibleTracks = useMemo(
     () => filterAndSortTracks(rawTracks ?? [], filters),
@@ -131,6 +133,18 @@ export function Feed() {
   const handleRemix = useCallback(
     (id: string) => router.push(`/create?remix=${id}`),
     [router]
+  );
+
+  const handleReport = useCallback(
+    (id: string) => {
+      if (!user) {
+        toast.info(t("common.signIn"));
+        void auth.login().catch(() => undefined);
+        return;
+      }
+      setReportTrackId(id);
+    },
+    [user, t]
   );
 
   if (error) {
@@ -246,10 +260,19 @@ export function Feed() {
               onLike={handleLike}
               onPlay={handlePlay}
               onRemix={handleRemix}
+              onReport={handleReport}
             />
           ))
         )}
       </div>
+
+      {reportTrackId && (
+        <ReportTrackDialog
+          trackId={reportTrackId}
+          trackTitle={rawTracks.find((tr) => tr.id === reportTrackId)?.title}
+          onClose={() => setReportTrackId(null)}
+        />
+      )}
     </div>
   );
 }

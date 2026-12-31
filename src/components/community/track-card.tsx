@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Heart, Play, Sparkles } from "lucide-react";
+import { Flag, Heart, Play, Sparkles } from "lucide-react";
 import { mulberry32 } from "@/lib/game/rng";
 import { CITY_SKYLINE, coverStyle } from "@/lib/game/cover";
 import { templateById, templateName } from "@/lib/game/templates";
@@ -13,12 +13,13 @@ interface TrackCardProps {
   onLike: (id: string) => void;
   onPlay: (id: string) => void;
   onRemix: (id: string) => void;
+  onReport: (id: string) => void;
 }
 
 const ACTION_BASE =
   "grid h-[52px] w-[52px] place-items-center rounded-[18px] border border-[rgba(230,0,18,.55)] bg-[rgba(28,28,31,.76)] backdrop-blur-xl transition-transform duration-300 active:scale-90";
 
-export function TrackCard({ track, onLike, onPlay, onRemix }: TrackCardProps) {
+export function TrackCard({ track, onLike, onPlay, onRemix, onReport }: TrackCardProps) {
   const { t } = useTranslation();
   const template = templateById(track.templateId);
 
@@ -173,6 +174,16 @@ export function TrackCard({ track, onLike, onPlay, onRemix }: TrackCardProps) {
         >
           <Sparkles className="h-5 w-5" aria-hidden />
           <small className="mt-0.5 block text-[10px] text-[var(--neon-muted)]">{t("feed.remix")}</small>
+        </button>
+        <button
+          onClick={() => onReport(track.id)}
+          className={`${ACTION_BASE} border-[var(--line)] text-[var(--neon-muted)]`}
+          style={{ boxShadow: "none" }}
+          aria-label={t("report.entry")}
+          data-el="track-report"
+        >
+          <Flag className="h-[18px] w-[18px]" aria-hidden />
+          <small className="mt-0.5 block text-[10px] text-[var(--neon-muted)]">{t("report.entry")}</small>
         </button>
       </div>
 

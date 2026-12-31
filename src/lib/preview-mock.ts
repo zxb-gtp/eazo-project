@@ -8,7 +8,7 @@ import type { Track } from "@/lib/db/schema/tracks";
  */
 export type PreviewTrack = Track & { liked: boolean };
 
-type AudioColumns = Pick<
+type DefaultColumns = Pick<
   Track,
   | "audioStorageKey"
   | "audioSource"
@@ -21,9 +21,12 @@ type AudioColumns = Pick<
   | "hasVocals"
   | "lyrics"
   | "timedLyrics"
+  | "status"
+  | "hiddenAt"
+  | "hiddenReason"
 >;
 
-function audioDefaults(row: Pick<Track, "sourceType">): AudioColumns {
+function audioDefaults(row: Pick<Track, "sourceType">): DefaultColumns {
   return {
     audioStorageKey: null,
     audioSource: row.sourceType === "imported" ? "imported" : "local_synth",
@@ -36,10 +39,13 @@ function audioDefaults(row: Pick<Track, "sourceType">): AudioColumns {
     hasVocals: false,
     lyrics: null,
     timedLyrics: null,
+    status: "visible",
+    hiddenAt: null,
+    hiddenReason: null,
   };
 }
 
-const seed: Array<Omit<PreviewTrack, "createdAt" | "liked" | keyof AudioColumns>> = [
+const seed: Array<Omit<PreviewTrack, "createdAt" | "liked" | keyof DefaultColumns>> = [
   {
     id: "00000000-0000-4000-8000-000000000001",
     userId: "preview-creator",

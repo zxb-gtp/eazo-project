@@ -227,6 +227,7 @@
     "loadingAi": "正在加载 AI 音轨…",
     "localFallback": "AI 音轨暂不可用，已改用本地合成试玩",
     "lyricsLabel": "歌词",
+    "aiBadge": "AI 生成",
     "lanes": "第 {{n}} 轨",
     "laneN": "第 {{n}} 轨",
     "hintKeys": "键盘 {{keys}} · 或点击屏幕",
@@ -296,6 +297,7 @@
     "generatedTag": "AI 生成",
     "localSynthTag": "本地合成",
     "importedTag": "外部导入",
+    "takenDownTag": "已下架",
     "retry": "重试",
     "emptyCta": "去创作第一首歌",
     "errorTitle": "作品加载失败",
@@ -306,5 +308,32 @@
     "remix": "再创作",
     "signInTitle": "登录后查看你的作品",
     "signInDesc": "登录完成后会在这里直接加载，不用跳页。"
+  },
+  "report": {
+    "entry": "举报",
+    "entryTrack": "举报该作品",
+    "title": "举报作品",
+    "subtitle": "请选择举报原因，我们会尽快核查处理。",
+    "subtitleFor": "举报《{{title}}》，请选择举报原因，我们会尽快核查处理。",
+    "reasonLabel": "举报原因",
+    "reason": {
+      "sexual": "色情低俗",
+      "violence": "暴力血腥",
+      "hate": "仇恨歧视",
+      "illegal": "违法违规",
+      "copyright": "侵权盗版",
+      "privacy": "侵犯隐私",
+      "spam": "垃圾广告",
+      "other": "其他"
+    },
+    "detailLabel": "补充说明（选填）",
+    "detailPlaceholder": "可以补充具体问题，最多 500 字",
+    "counter": "{{n}}/500",
+    "submit": "提交举报",
+    "submitting": "提交中…",
+    "success": "举报已提交，我们会尽快核查处理",
+    "alreadyReported": "你已举报过该作品，我们正在核查",
+    "detailTooLong": "补充说明最多 500 字",
+    "failed": "举报提交失败，请稍后重试"
   }
 }

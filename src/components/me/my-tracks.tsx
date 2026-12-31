@@ -202,6 +202,14 @@ export function MyTracks() {
                           ? t("me.localSynthTag")
                           : t("me.generatedTag")}
                     </span>
+                    {track.status === "hidden" && (
+                      <span
+                        className="rounded-full border border-[var(--line)] bg-[var(--chip-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--muted)]"
+                        data-el="my-track-taken-down"
+                      >
+                        {t("me.takenDownTag")}
+                      </span>
+                    )}
                     {track.bpm} BPM · Lv.{track.difficulty}
                   </span>
                   <span className="mt-1.5 flex items-center gap-3 text-[11px] tabular-nums">
@@ -216,8 +224,9 @@ export function MyTracks() {
                 <button
                   type="button"
                   onClick={() => router.push(`/play/${track.id}`)}
+                  disabled={track.status === "hidden"}
                   aria-label={t("me.playTrack", { title: track.title })}
-                  className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full text-white transition-transform duration-[260ms] ease-out active:scale-[.96]"
+                  className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full text-white transition-transform duration-[260ms] ease-out active:scale-[.96] disabled:opacity-40 disabled:active:scale-100"
                   style={{ background: "var(--primary)", boxShadow: "0 8px 22px rgba(230,0,18,.3)" }}
                   data-el="my-track-play"
                 >

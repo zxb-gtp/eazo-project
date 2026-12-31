@@ -11,8 +11,10 @@ import { TRAVEL_MS } from "@/lib/game/constants";
 import { RhythmAudio } from "@/lib/game/audio-engine";
 import { audioSession } from "@/lib/game/audio-session";
 import { fetchGeneration, fetchGenerationAudioUrl, registerPlay, type GenerationTimedLyricView } from "@/lib/api";
-import { memory } from "@eazo/sdk";
+import { auth, memory } from "@eazo/sdk";
+import { useEazo } from "@eazo/sdk/react";
 import { LyricsTicker } from "@/components/rhythm/lyrics-ticker";
+import { ReportTrackDialog } from "@/components/moderation/report-track-dialog";
 
 export interface GameTrack {
   id: string;
@@ -429,6 +431,7 @@ export function RhythmGame({
 }) {
   const { t } = useTranslation();
   const router = useRouter();
+  const user = useEazo((s) => s.auth.user);
 
   const template = templateById(track.templateId);
   const [chart] = useState<Chart>(() =>
@@ -461,6 +464,7 @@ export function RhythmGame({
   const [audioDegraded, setAudioDegraded] = useState(false);
   const [remoteTimedLyrics, setRemoteTimedLyrics] = useState<GenerationTimedLyricView[]>([]);
   const [announcement, setAnnouncement] = useState("");
+  const [reportOpen, setReportOpen] = useState(false);
   // Lazy init reads persisted calibration on the client. The ready overlay is
   // not rendered on the server (phase starts at "loading"), so no hydration mismatch.
   const [offsetMs, setOffsetMs] = useState(() => {
@@ -1463,6 +1467,19 @@ export function RhythmGame({
     },
   };
 
+  // Compliance: AI tracks keep a persistent in-HUD 「AI 生成」 disclosure; only
+  // published tracks can be reported (the preview draft has no server record).
+  const showAiDisclosure = track.audioSource === "ai" || (!!preview && !!track.generationJobId);
+  const canReportTrack = !preview && track.id !== "preview";
+  const openReportDialog = () => {
+    if (!user) {
+      toast.info(t("common.signIn"));
+      void auth.login().catch(() => undefined);
+      return;
+    }
+    setReportOpen(true);
+  };
+
   return (
     <div
       ref={rootRef}
@@ -1501,6 +1518,19 @@ export function RhythmGame({
           >
             {templateName(t, template)} · {template.keyLabels.join("")}
           </span>
+          {showAiDisclosure && (
+            <span
+              className="mt-1 ml-1 inline-block rounded-full border px-1.5 py-px text-[9px] font-bold"
+              style={{
+                borderColor: "rgba(255,201,64,.55)",
+                background: "rgba(255,201,64,.10)",
+                color: B.accent,
+              }}
+              data-el="ai-disclosure-badge"
+            >
+              {t("play.aiBadge", { defaultValue: "AI 生成" })}
+            </span>
+          )}
         </div>
         <div className="text-right text-[10px] font-bold tracking-[.14em] text-white/55">
           {t("play.combo")}
@@ -1911,6 +1941,18 @@ export function RhythmGame({
                 {t("play.localFallback")}
               </p>
             )}
+            {canReportTrack && (
+              <button
+                type="button"
+                onClick={openReportDialog}
+                className="mx-auto mt-2 inline-flex min-h-[36px] items-center gap-1 px-2 text-[10px] underline-offset-2 hover:underline"
+                style={{ color: B.muted }}
+                data-el="play-report"
+              >
+                <Flag className="h-3 w-3" aria-hidden />
+                {t("report.entryTrack", { defaultValue: "举报该作品" })}
+              </button>
+            )}
             {/* judgement calibration (remote HEAD 6b50873), B-direction shell.
                 Three tuning levers: offset, Perfect window, hit window. */}
             <div
@@ -2206,6 +2248,14 @@ export function RhythmGame({
             </button>
           </div>
         </div>
+      )}
+
+      {reportOpen && canReportTrack && (
+        <ReportTrackDialog
+          trackId={track.id}
+          trackTitle={track.title}
+          onClose={() => setReportOpen(false)}
+        />
       )}
     </div>
   );
