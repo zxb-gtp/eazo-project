@@ -1029,9 +1029,11 @@ export function Studio() {
     ? t(`create.genError.${jobError.code}`, { defaultValue: "" }) ||
       t("create.genError.generic")
     : "";
+  const isUnconfirmedSubmission =
+    currentJob?.status === "uncertain" && jobError?.code === "PROVIDER_CREATE_UNCERTAIN";
   const canRetryGeneration =
     !!jobError &&
-    currentJob?.status !== "uncertain" &&
+    (currentJob?.status !== "uncertain" || isUnconfirmedSubmission) &&
     ![
       "daily_limit_reached",
       "insufficient_balance",
@@ -1299,7 +1301,7 @@ export function Studio() {
                   </div>
                 </div>
                 <div className="mt-2.5 flex flex-wrap gap-2">
-                  {currentJob?.status === "uncertain" && activeJobId && (
+                  {currentJob?.status === "uncertain" && activeJobId && !isUnconfirmedSubmission && (
                     <button
                       type="button"
                       onClick={() => void handleResumeJob()}

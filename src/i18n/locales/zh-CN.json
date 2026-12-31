@@ -191,7 +191,7 @@
       "provider_unreachable": "暂时连不上音乐生成服务，请重试或改用本地合成",
       "provider_unavailable": "音乐生成服务繁忙，请稍后重试",
       "provider_forbidden": "音乐生成服务鉴权失败，请检查密钥与权限",
-      "PROVIDER_CREATE_UNCERTAIN": "任务提交结果不确定，请先继续查询，不要重复提交",
+      "PROVIDER_CREATE_UNCERTAIN": "上游服务异常，未确认是否已接单，未自动重试以免重复扣费（暂占今日额度）；可手动重试或先用本地合成",
       "PROVIDER_QUERY_FAILED": "查询生成进度失败，可继续查询或改用本地合成",
       "PROVIDER_STATUS_UNKNOWN": "供应商返回了未知状态，可继续查询或改用本地合成",
       "WAIT_TIMEOUT": "等待超过上限，本次未完成且不扣次数，可重试或改用本地合成",

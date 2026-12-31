@@ -365,23 +365,87 @@ test("create retry backoff waits the configured base delay and skips non-retryab
   assert.deepEqual(h.sleeps, [250], "non-retryable failures never wait");
 });
 
-test("5xx create failure still retries once with backoff (current duplicate-billing policy)", async () => {
+test("5xx create failure does not auto-retry, marks job uncertain and counts toward daily quota", async () => {
   const h = makeHarness();
+  // Second outcome is a trap: old auto-retry policy would consume it and create a paid task.
   h.provider.createOutcomes.push(
     { ok: false, error: providerError("provider_unavailable", "upstream 503", 503, true) },
-    { ok: true, result: { taskId: "task-5xx-retry", status: "PENDING" } }
+    { ok: true, result: { taskId: "task-should-not-exist", status: "PENDING" } }
   );
-  const { job } = await h.service.createJob({
+  const { job, reused } = await h.service.createJob({
     userId: "u-5xx",
     prompt: "上游 5xx",
     makeInstrumental: true,
     clientRequestId: "req-5xx-0001",
   });
-  assert.equal(job.status, "queued");
-  assert.equal(job.attemptCount, 2);
-  assert.equal(job.providerTaskId, "task-5xx-retry");
-  assert.deepEqual(h.sleeps, [500]);
-  assert.equal(h.provider.createInputs.length, 2);
+  assert.equal(reused, false);
+  assert.equal(job.status, "uncertain");
+  assert.equal(job.errorCode, "PROVIDER_CREATE_UNCERTAIN");
+  assert.equal(job.providerStatus, "UNKNOWN");
+  assert.equal(job.providerTaskId, null);
+  assert.equal(job.attemptCount, 1);
+  assert.equal(job.completedAt, null);
+  assert.deepEqual(h.sleeps, [], "5xx must not wait/backoff for an automatic retry");
+  assert.equal(h.provider.createInputs.length, 1, "provider create must be called exactly once");
+
+  assert.deepEqual(await h.service.getQuota("u-5xx"), {
+    limit: 3,
+    used: 1,
+    remaining: 2,
+  });
+
+  // clientRequestId replay returns the existing uncertain job without a new paid call.
+  const replay = await h.service.createJob({
+    userId: "u-5xx",
+    prompt: "上游 5xx",
+    makeInstrumental: true,
+    clientRequestId: "req-5xx-0001",
+  });
+  assert.equal(replay.reused, true);
+  assert.equal(replay.job.id, job.id);
+  assert.equal(h.provider.createInputs.length, 1);
+
+  // resume=1 cannot resurrect a submission that never got a providerTaskId.
+  const resumed = await h.service.getJob("u-5xx", job.id, { resume: true });
+  assert.equal(resumed.status, "uncertain");
+  assert.equal(h.provider.getCalls.length, 0);
+  assert.equal(h.provider.createInputs.length, 1);
+});
+
+test("5xx create failures still trip the circuit breaker without auto-retrying", async () => {
+  const h = makeHarness({ config: { breakerFailureThreshold: 3, breakerCooldownMs: 60_000 } });
+  for (let i = 0; i < 3; i++) {
+    h.provider.createOutcomes.push({
+      ok: false,
+      error: providerError("provider_unavailable", `upstream 503 #${i}`, 503, true),
+    });
+    const { job } = await h.service.createJob({
+      userId: `u-5xx-cb-${i}`,
+      prompt: "上游持续 5xx",
+      makeInstrumental: true,
+      clientRequestId: `req-5xx-cb-${i}`,
+    });
+    assert.equal(job.status, "uncertain");
+    assert.equal(job.attemptCount, 1);
+  }
+  assert.equal(h.provider.createInputs.length, 3, "each user 5xx calls provider once, never retries");
+
+  // 4th job fails fast on the open breaker: not called, not uncertain, quota untouched.
+  const blocked = await h.service.createJob({
+    userId: "u-5xx-cb-blocked",
+    prompt: "熔断后新单",
+    makeInstrumental: true,
+    clientRequestId: "req-5xx-cb-blocked",
+  });
+  assert.equal(blocked.job.status, "failed");
+  assert.equal(blocked.job.errorCode, "provider_circuit_open");
+  assert.equal(blocked.job.attemptCount, 0);
+  assert.equal(h.provider.createInputs.length, 3);
+  assert.deepEqual(await h.service.getQuota("u-5xx-cb-blocked"), {
+    limit: 3,
+    used: 0,
+    remaining: 3,
+  });
 });
 
 test("createRetryDelayMs grows exponentially, caps at 60s and disables on zero base", () => {

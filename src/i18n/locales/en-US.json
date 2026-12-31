@@ -191,7 +191,7 @@
       "provider_unreachable": "Cannot reach the music provider. Retry or use local synth",
       "provider_unavailable": "Music provider is busy. Please retry",
       "provider_forbidden": "Music provider rejected the credentials or permissions",
-      "PROVIDER_CREATE_UNCERTAIN": "Task submission is uncertain. Check again instead of resubmitting",
+      "PROVIDER_CREATE_UNCERTAIN": "Upstream error before confirmation. Not auto-retried to avoid double billing (counts toward daily quota). Retry manually or use local synth",
       "PROVIDER_QUERY_FAILED": "Could not check generation progress. Check again or use local synth",
       "PROVIDER_STATUS_UNKNOWN": "Provider returned an unknown status. Check again or use local synth",
       "WAIT_TIMEOUT": "Wait limit exceeded. Not counted against quota; retry or use local synth",

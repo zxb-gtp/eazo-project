@@ -129,7 +129,7 @@ scripts/
    通过后插入 `generation_jobs`（`status='queued'`、`provider_task_id=NULL`）预占行并立即提交事务释放锁。
 2. **建任务（付费外部调用）**：事务外调 HappyShrimp `createTask`（`makeInstrumental` 由用户选择「纯音乐/人声」决定；纯音乐自动追加「纯音乐，全程无人声、无歌词。」约束；prompt ≤500 字，可写具体秒数/乐器/BPM）。拿到 `providerTaskId` 后回写 `generation_jobs` 转为 `generating`。
    - 确定性失败（如 `invalid_request`、`insufficient_balance`）：置 `failed`、释放当日配额、不计熔断。
-   - 可重试错误（`rate_limited`、`provider_unavailable`）：带指数退避最多 `HAPPYSHRIMP_MAX_ATTEMPTS=2` 次尝试；供应商级失败计入熔断（跨实例共享，见 7.7）。
+   - 自动重试仅限明确限流 `rate_limited`：带指数退避最多 `HAPPYSHRIMP_MAX_ATTEMPTS=2` 次尝试。HTTP 5xx（`provider_unavailable`）与网络不可达 `provider_unreachable`、响应异常 `invalid_response` 一样**不自动重试**，直接落 `uncertain`（`errorCode=PROVIDER_CREATE_UNCERTAIN`、`providerStatus=UNKNOWN`、无 `providerTaskId` 时不可续查、暂占当日配额）以避免供应商已受理却二次建单重复扣费；`provider_unavailable`/`provider_unreachable`/`rate_limited` 仍照常计入熔断失败（跨实例共享，见 7.7），防止供应商故障穿透熔断。
    - 不确定结果（`provider_unreachable` 网络无有效响应 / `invalid_response`）：置 **`uncertain`**（不自动重建付费任务）。恢复分两种：**已拿到 `providerTaskId`**（如查状态阶段断网）时，前端「继续查询」调 `GET /api/generations/[id]?resume=1` 会将其转回 `generating` 并继续向原 taskId 同步进度；**未拿到 `providerTaskId`**（建单请求本身未获响应）时 `resume=1` 也不会静默重发建单，任务保持 `uncertain` 由用户显式决定后续操作。
    - 熔断打开中：建任务前短路直接落 `failed`（`errorCode='provider_circuit_open'`、`attemptCount=0`、`costEstimate=0`、不占当日配额、不请求百炼）。
 3. **轮询与后台收尾**：客户端按 2s → 4s → 8s → 10s 退避轮询 `GET /api/generations/[id]`（页面隐藏时暂停轮询，恢复可见立即查一次）。与此同时：
@@ -324,7 +324,7 @@ npm run db:verify           # 等价 node scripts/verify-db-migrations.mjs
 3. **点赞计数非事务原子**：`toggleTrackLike`（`queries/tracks.ts`）先查再删/插 `track_likes`、再 `UPDATE tracks SET likes_count = likes_count ± 1`，未包裹在同一事务中。同一用户双击受 `(userId, trackId)` 唯一约束保护不会重复插入（重复 insert 会抛错而非静默加赞），但极端并发/异常中断下 `likesCount` 与明细行可能短暂漂移（读取时用 `Math.max(0, …)` 兜底）。社区未上线高并发点赞前属可接受技术债。
 4. **导入音频 V1 不持久化**（明确设计取舍，PRD 后置）：`audioSource='imported'` 发布时 `audioStorageKey=null`，原音频只在浏览器会话 `audioSession` 内存中；换设备或刷新后其他人试玩走本地合成回退（与 AI 标识不混淆）。
 5. **播放数无防刷**：`/api/tracks/[id]/play` 公开接口每次请求 `+1`，不去重不鉴权。
-6. **5xx 建任务自动重试的重复计费口径待产品拍板**：HTTP 5xx（`provider_unavailable`）目前会在 `submitCreateTask` 中带退避自动重试最多 1 次（共 2 次尝试）。若供应商已接单但返回 5xx，重试可能产生第二单费用；而网络不可达 `provider_unreachable` / `invalid_response` 因结果不确定已改为 `uncertain` 不自动重试。是否把 5xx 也归入不自动重试（转 `uncertain` 或直接 `failed` 手动重试）尚未改代码。
+6. **5xx 建任务口径已拍板落地（转 `uncertain` 不自动重试，2026-12-31）**：产品已拍板优先避免盲目二次建单重复付费。HTTP 5xx（`provider_unavailable`）在 `submitCreateTask` **不做自动重发建单**，与 `provider_unreachable` / `invalid_response` 统一落 `uncertain`（`errorCode=PROVIDER_CREATE_UNCERTAIN`、`providerStatus=UNKNOWN`、`providerTaskId=null`）。已知并接受的取舍：该 `uncertain` 计入当日配额（`countQuotaGenerationJobs` 仅排除 `failed`/`canceled`）但不占在途并发（`ACTIVE_JOB_STATUSES` 仅 `queued`/`generating`）；因未拿到 `providerTaskId` 无法 `resume=1` 续查，前端对 `PROVIDER_CREATE_UNCERTAIN` 隐藏「继续查询」、展示「重试」（新 `clientRequestId` 由用户主动发起全新提交）与「改用本地合成」。5xx 仍计入共享熔断失败（默认连续 5 次打开熔断 5 分钟）。已知边界：时长重生成分支触发 `uncertain` 时保留原 `providerTaskId` 为既有行为；孤儿 `uncertain` 依赖 `GENERATION_SUBMIT_STALE_MS` 兜底扫描。
 7. **Eazo 内置存储 URL 特性**：`auto` 用 Eazo 内置存储时，`getSignedUrl` 返回的是平台持久 CDN URL（`publicUrl`），一旦外泄可被直接访问；V1 因音乐属可分享内容而接受该取舍，严格私有需切 S3 私有桶。
 8. **成本估算非官方账单**：`costEstimate` 按常量 0.2 元/首（参考音频 0.4 元/首）估算，且失败预占/孤儿 `uncertain` 处理依赖 `GENERATION_SUBMIT_STALE_MS` 兜底；成本告警只做观测参考。
 9. **跨实例熔断的降级边界**：正常路径状态存 `provider_circuit_breakers` 表跨实例共享；若数据库连接异常导致 breaker store 读写抛错，单个请求会降级到当前进程内存熔断继续尝试，避免存储故障把整个 AI 生成功能锁死（此时跨实例一致性暂时退化为进程级）。
@@ -355,7 +355,7 @@ bun run lint         # 或 npx eslint .
 - 测试运行器混用：`src/lib/music/happyshrimp.test.ts` 与 `src/components/i18n/locale-sync-effect.test.tsx` 使用 **`bun:test`**（须在装有 Bun 的环境运行 `bun test <file>`）；其余 `*.test.ts` 均基于 `node:test`，可用 Node 原生 test runner 运行（含 `*.timing.test.ts` 的计时类测试按惯例单独跑或排除）：
 
 ```bash
-# 无 Bun 的 Node 环境跑全部非 timing、非 bun:test 单测（2026-12-31 实测 99/99 通过）
+# 无 Bun 的 Node 环境跑全部非 timing、非 bun:test 单测（2026-12-31 实测 100/100 通过）
 node --import tsx --test <各非 timing 且非 happyshrimp.test.ts 的 .test.ts 路径>
 ```
 

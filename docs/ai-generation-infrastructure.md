@@ -53,12 +53,12 @@ Eazo 运行时只需要平台已有的 `EAZO_APP_ID`；API 基地址取 `EAZO_PL
   - `provider_insufficient_balance`：创建或查询阶段遇到余额不足（`critical`，同上海自然日去重）。
   - `finalize_retry_spike` / `poll_failure_spike`：单任务连续下载/上传失败达到 `GENERATION_FINALIZE_RETRY_ALERT_THRESHOLD`（默认 3）或连续查询失败达到 `GENERATION_POLL_FAILURE_THRESHOLD`。
   - 输出：stdout `[cost-alert] <type> {json}`；配置 `COST_ALERT_WEBHOOK_URL` 时额外 POST JSON（5s 超时，失败静默，不影响生成流程）。
-- P1 成本与稳定性护栏已落地（单用户在途并发上限、**跨实例共享**供应商熔断、存储/下载失败重试上限、create 重试退避，见下一节）；仍待确认/未实施：全站硬预算拦截（已确认只告警不做）、5xx `provider_unavailable` 自动重试一次的重复计费口径（现状保留，待产品拍板，见下方「V1 收尾验证与剩余项」）。
+- P1 成本与稳定性护栏已落地（单用户在途并发上限、**跨实例共享**供应商熔断、存储/下载失败重试上限、create 重试退避仅对 429 生效、HTTP 5xx 转 `uncertain` 不自动重试以防重复计费，见下一节）。已明确不做：全站硬预算拦截（用户拍板只告警不拦截）。
 
 ## P1 成本与稳定性护栏（2026-12-31）
 
 - **单用户在途并发上限**：`GENERATION_MAX_ACTIVE_PER_USER`（默认 2）。`reserveGenerationJob` 在同一 `pg_advisory_xact_lock` 事务里，先查 `clientRequestId` 重放（`reused`）、再查当日配额（`limit_reached`）、再统计该用户 `queued` / `generating` 行数，达到上限返回 `too_many_active`；`GenerationService.createJob` 映射为 HTTP 429 `too_many_active_jobs`（不插入任务、不扣配额、不调用供应商）；用户在途任务完成/失败/取消后自动释放名额；`GET /api/generations/quota` 结构不变。客户端 i18n 文案 `create.genError.too_many_active_jobs`（中英文）。
-- **create 重试退避**：可重试的 create 失败（仅 `rate_limited`、`provider_unavailable`，最多 `HAPPYSHRIMP_MAX_ATTEMPTS=2` 次）之间等待 `createRetryDelayMs(attempt, GENERATION_CREATE_RETRY_BASE_DELAY_MS)`（默认 500ms，指数增长、封顶 60s，设 0 可关闭）；`invalid_request` 等不可重试错误不等待；若失败已触发熔断，本次不再继续第二次尝试。**5xx 口径暂未改变**：HTTP 5xx 仍按 `provider_unavailable` 自动重试一次（可能重复计费），`provider_unreachable` / `invalid_response` 仍直接 `uncertain` 不自动重试，待产品确认是否把 5xx 也改成不自动重试（单测 `generation-service.test.ts` 明确守护当前「5xx 重试一次」契约，拍板后需同步修改该测试与文案）。
+- **create 重试退避与 5xx 不自动重试**：自动重试仅限 `rate_limited`（最多 `HAPPYSHRIMP_MAX_ATTEMPTS=2` 次），两次之间等待 `createRetryDelayMs(attempt, GENERATION_CREATE_RETRY_BASE_DELAY_MS)`（默认 500ms，指数增长、封顶 60s，设 0 可关闭）；`invalid_request` 等不可重试错误不等待；若失败已触发熔断，本次不再继续第二次尝试。**HTTP 5xx（`provider_unavailable`）、网络不可达 `provider_unreachable`、响应解析异常 `invalid_response` 一律不自动重试，直接落 `uncertain`**（`errorCode=PROVIDER_CREATE_UNCERTAIN`、`providerStatus=UNKNOWN`、`providerTaskId=null`、`completedAt=null`、`attemptCount=实际尝试次数`；时长重生成分支的 `attemptCount` 为累加），由 `isUncertainCreateError` 与 `isRetryableCreateError` 两个谓词分别控制（`isProviderCircuitFailure` 保持不变，5xx 仍计入熔断失败）。前端对 `PROVIDER_CREATE_UNCERTAIN` 隐藏「继续查询」、展示「重试」（生成新 `clientRequestId` 手动重提）与「改用本地合成」，文案提示「未确认是否已接单、未自动重试以免重复扣费、暂占今日额度」；有 `providerTaskId` 的其他 `uncertain`（如查询阶段 `PROVIDER_QUERY_FAILED`）仍显示「继续查询」且不显示普通重试。
 - **供应商熔断（已升级为跨实例共享，不再是纯进程内）**：
   - 抽象与实现：`src/lib/music/provider-circuit-breaker.ts` 定义 `CircuitBreaker` 接口（`isBlocked` / `tryAcquire` / `recordFailure` / `recordSuccess`，返回 `Awaitable`）、同步内存实现 `ProviderCircuitBreaker`（兜底与测试用）和异步 `PostgresCircuitBreaker`（委托 `CircuitBreakerStore` 端口）。数据库实现在 `src/lib/db/queries/provider-circuit-breaker.ts`（`drizzleCircuitBreakerStore`），表为 `provider_circuit_breakers`（迁移 `0005`，6 列：`provider` PK、`state`(`closed`/`open`/`half_open`)、`consecutive_failures`、`opened_until`、`probe_expires_at`、`updated_at`）。
   - 规则不变：连续 `GENERATION_BREAKER_FAILURE_THRESHOLD`（默认 5）次供应商级 create 失败（`provider_unavailable` / `provider_unreachable` / `rate_limited`）打开熔断 `GENERATION_BREAKER_COOLDOWN_MS`（默认 300000ms = 5 分钟）；打开期间 `submitCreateTask` 不调用供应商，任务直接落 `failed`（`errorCode=provider_circuit_open`、`attemptCount=0`、`costEstimate=0`、不消耗当日配额），时长重试的替换建任务遇到熔断同样直接失败；`invalid_request` / `invalid_api_key` / `provider_forbidden` / `insufficient_balance` 等“供应商已应答”的错误不计入熔断（本次百炼真实重调返回余额不足即未计入熔断）。
@@ -67,7 +67,7 @@ Eazo 运行时只需要平台已有的 `EAZO_APP_ID`；API 基地址取 `EAZO_PL
   - 客户端 i18n `create.genError.provider_circuit_open`（中英文），重试结果映射到已有 `create.genError.*` 文案。
 - **存储/下载失败重试上限**：`GENERATION_FINALIZE_MAX_ATTEMPTS`（默认 5，建议 ≥ `GENERATION_FINALIZE_RETRY_ALERT_THRESHOLD`）。`recordTransientAudioFailure` 只累计 `providerStatus=SUCCEEDED` 之后的连续收尾失败（复用 `consecutive_poll_failures` 列计数）；未达上限保持 `generating` 继续重试（不重复付费，`finalize_retry_spike` 仍在 `GENERATION_FINALIZE_RETRY_ALERT_THRESHOLD` 触发一次），达到上限则任务置 `failed`、`errorCode` 为 `AUDIO_STORAGE_FAILED_EXHAUSTED` / `AUDIO_DOWNLOAD_FAILED_EXHAUSTED`、写 `completedAt`、释放当日配额并触发一次 `generation_finished` 通知；失败后不再被 sweeper 扫描。同名中英文 i18n 文案已落地。
 - **验证（更新至 2026-12-31 本轮实测）**：
-  - 单测：`provider-circuit-breaker.test.ts` **7 项全过**（原 4 项内存状态机测试 + 新增共享/降级/租约相关测试）；全量非 timing、非 `bun:test` `.test.ts` 回归 **99/99 通过**（`node --import tsx --test ...`，排除 `happyshrimp.test.ts` 与 `locale-sync-effect.test.tsx` 两个 `bun:test` 文件及 timing 测试，本机无 Bun）；`npx tsc --noEmit`（0 错）、`npx eslint .`（0 错）、`npx next build`（通过）。
+  - 单测：`provider-circuit-breaker.test.ts` **7 项全过**（原 4 项内存状态机测试 + 新增共享/降级/租约相关测试）；全量非 timing、非 `bun:test` `.test.ts` 回归 **100/100 通过**（含 ③ 落地后 `generation-service.test.ts` 21 项）（`node --import tsx --test ...`，排除 `happyshrimp.test.ts` 与 `locale-sync-effect.test.tsx` 两个 `bun:test` 文件及 timing 测试，本机无 Bun）；`npx tsc --noEmit`（0 错）、`npx eslint .`（0 错）、`npx next build`（通过）。
   - **跨进程/跨实例真实 PostgreSQL 验证**（非同一进程内存状态，测试后已清理现场）：3 个独立 OS 子进程分别记录供应商失败后，第 4 个全新进程 `isBlocked` 立即读到 `true`（状态经 DB 跨进程共享）；冷却到期后并发启动 8 个独立 OS 进程同时 `tryAcquire`，恰好 **1 个 ACQUIRED、7 个 DENIED**（`pg_advisory_xact_lock` 串行化 + 半开租约生效）；探测失败重新打开、探测成功关闭同样对其他新进程立即可见。
   - `reserveGenerationJob` SQL 级并发互斥此前已实测通过：5 个并发事务得到 2 `reserved` + 3 `too_many_active` 且恰好 2 行（在途上限并发互斥已验证，见下方修正）。
   - **新错误文案界面走查（已在本机真实登录态链路下完成，口径说明见下节）**：`too_many_active_jobs`、`provider_circuit_open`、`AUDIO_DOWNLOAD_FAILED_EXHAUSTED`、`AUDIO_STORAGE_FAILED_EXHAUSTED` 4 个文案在中英双语下逐字精确匹配、按钮可点、ack 落库与「不扣次数」配额行为均已实测通过；走查中顺带发现并修复了 Studio 报错面板被底部「先生成歌曲」提示叠压的 UI bug。
@@ -103,15 +103,19 @@ Eazo 运行时只需要平台已有的 `EAZO_APP_ID`；API 基地址取 `EAZO_PL
      - `provider_circuit_open`：真实 DB `provider_circuit_breakers` 行置 `open` 后点生成 → 短路在调百炼之前：新任务 `status='failed'`、`errorCode='provider_circuit_open'`、`attemptCount=0`、`providerTaskId=null`、`costEstimate=0`；`GET /api/generations/quota` 的 `used` 保持 0（不扣配额）；zh「AI 生成服务暂时不可用，请稍后再试或先用本地合成」、en `"AI generation is temporarily unavailable. Try again later or use local synth"` 逐字匹配。
      - `AUDIO_DOWNLOAD_FAILED_EXHAUSTED` / `AUDIO_STORAGE_FAILED_EXHAUSTED`：通过真实 `GenerationService` + 真实 Drizzle store + stub provider（PENDING→SUCCEEDED）+ 受控 `fetchAudio`/storage 故障与受控时钟推进到收尾重试耗尽（`status='failed'`、`resultAcknowledgedAt=null`）共 4 个任务，在创作页顶部完成提醒横幅逐条点击回填：中英文下两种 `*_EXHAUSTED` 主标题文案逐字匹配，点「查看结果」后异步 `POST /api/generations/ack` 将 4 行 `result_acknowledged_at` 全部写为非空、横幅从 DOM 消失，`quota.used` 为 0（实证「本次不扣次数」）。注意横幅一次最多渲染 3 行（`MAX_VISIBLE=3`），第 4 条在前序移除后才出现。
    - **走查发现并修复的 UI bug**（`src/components/create/studio.tsx`）：底部悬浮操作栏内 `studio-publish-hint`（「先生成歌曲」）原先仅判断 `!pending` 就渲染，纯文字无底色，正好叠压在错误面板的「改用本地合成」按钮上；修复为 `!pending && genState !== "error"` 才渲染并加 `pointer-events-none`，同时在 `genState === "error" && jobError` 时 `setTimeout(50ms)` 自动把 `[data-el="generation-error"]` `scrollIntoView({ block: "center" })`（带清理，无 setState）。重跑 build 后 6/6 场景复测通过，所有截图中 `generation-retry` / `fallback-local` 均完整可见且通过 `elementFromPoint` 中心命中测试（无遮挡）。
+3. **③ 5xx 建任务转 `uncertain` 不自动重试（2026-12-31 已拍板并落地，单测 + 生产端到端实测通过）**：
+   - 拍板结论：用户明确选择「HTTP 5xx 转 `uncertain`、不自动重试」，优先避免供应商可能已接单时盲目二次建单重复付费；接受代价为该 `uncertain` 暂占当日配额、无 `providerTaskId` 时不能自动续查、由用户手动决定是否重试。
+   - 实现：`generation-service.ts` 的 `isUncertainCreateError` 纳入 `provider_unavailable`，`isRetryableCreateError` 收窄为仅 `error.retryable && error.code === "rate_limited"`（`happyshrimp.ts` 与 `isProviderCircuitFailure` 未改动，5xx 仍计熔断失败）；`studio.tsx` 以 `isUnconfirmedSubmission = currentJob?.status === "uncertain" && jobError?.code === "PROVIDER_CREATE_UNCERTAIN"` 区分无 taskId 的建单 `uncertain` 与有 taskId 的可续查 `uncertain`；中英文 `create.genError.PROVIDER_CREATE_UNCERTAIN` 文案同步更新。
+   - 单测证明（先红后绿）：在旧实现上先写入 2 个新契约测试跑出预期失败（`pass 19 / fail 2`，5xx 仍调 2 次返回 `failed` 而非 `uncertain`）；改生产代码后 `generation-service.test.ts` **21/21** 通过（含：5xx 单次尝试落 `uncertain`/`attemptCount=1` 且 429 仍退避重试、5xx 计入熔断达阈值打开后不调用上游且熔断任务 `failed` 不占配额、连续 5 次 5xx 后第 6 次被熔断拦截）。全量非 timing、非 `bun:test` `.test.ts` **100/100 通过**；`npx tsc --noEmit`、`npx eslint .`、`npm run build` 全 0 通过；本地库 `npm run db:verify` **8/8** 通过。
+   - 生产端到端实测（真实 `next build` + `next start` 连真实本地 PG，无头 Edge CDP 移动视口 430×932，登录态用本机临时 secp256k1 测试私钥按 SDK ECIES 格式签发 session，密钥非 Eazo 线上平台签发私钥）：用 `NODE_OPTIONS --import` 在服务进程内包装 `globalThis.fetch`，仅对百炼域名返回真实 HTTP 503 `Response`（`code:"InternalError"`，绝不发外网；其他非本地外部 fetch 一律阻断并计数），并通过原生 `node:http` 上报到独立计数端口统计**真实到达外部 HTTP 边界的建单请求次数**。实测结果：
+     - 首次点击生成：HTTP 边界计数 `interceptCount` 初始 0 → 返回 503 后恰为 **1**，等待 2.6 秒（远超旧退避 500ms）后仍为 **1**（证明零自动重发建单）；
+     - 真实 PG `generation_jobs` 恰 1 行：`status='uncertain'`、`errorCode='PROVIDER_CREATE_UNCERTAIN'`、`providerStatus='UNKNOWN'`、`attemptCount=1`、`providerTaskId=null`、`completedAt=null`；`GET /api/generations/quota` 的 `used` 由 0 变 **1**（页面同步显示「今日剩余 9/10 次」，limit 为测试 env 覆盖的 10）；
+     - 中文界面主标题逐字等于「上游服务异常，未确认是否已接单，未自动重试以免重复扣费（暂占今日额度）；可手动重试或先用本地合成」；英文界面（通过 `#app-locale` 切换不刷新页面）逐字等于 `"Upstream error before confirmation. Not auto-retried to avoid double billing (counts toward daily quota). Retry manually or use local synth"`；两种语言下 `generation-resume` 均**不存在**，`generation-retry` 与 `fallback-local` 均存在且 `elementFromPoint` 命中无遮挡（截图人工复核无叠字）；
+     - 用户主动点击「重试」（CDP `Input.dispatchMouseEvent` 真实鼠标事件）：HTTP 边界 `interceptCount` 由 1 变 **2**，PG 新增**不同 job id** 的第 2 条 `uncertain`（`attemptCount=1`，未命中旧 `clientRequestId` 幂等重放），`quota.used` 由 1 变 **2**；
+     - 全程百炼真实外呼 0 次（全部被本地 hook 拦截返回 503），测试结束后删除测试 job/user/breaker 行并核验残留均为 0，`wt5xx` 临时目录（含测试私钥）与临时 hook 文件已全部删除，3105/3116/3117/9336 端口监听数为 0。
 
-### 仍未完成 / 外部依赖 / 待决策
-- **③ 5xx 自动重试重复计费口径（唯一需产品拍板的代码策略）**：
-  - 现状：HTTP 5xx（`provider_unavailable`）在 `submitCreateTask` 自动重试 1 次（共 2 次尝试，带 500ms 起步指数退避）。
-  - 选项 A（维持现状重试 1 次）：瞬时网关抖动恢复率高、用户少等待；代价是若供应商已受理但返回 5xx，可能重复建单产生第二笔费用。
-  - 选项 B（5xx 改为不自动重试、直接 `failed`）：立即释放用户配额、由用户手动重试；代价是若 5xx 前供应商实际已建单成功，直接判失败相当于「任务其实在跑但被判失败且释放配额」，用户手动重试同样可能再产生一单费用，且无法找回原 taskId。
-  - 选项 C（5xx 改成像 `provider_unreachable` 一样转 `uncertain` 不自动重试）：避免盲目重复建单；代价是占用当日配额且若无 `providerTaskId` 无法自动恢复查询（只能用户手动处理）。
-  - 在拍板前代码与单测保持现状不变。
+### 仍未完成 / 外部依赖
 - **⑦ 百炼完整链路**：待阿里云百炼账户充值到账后重跑（见上）。
 - **⑧ 部署库迁移与复验**：需在有部署 `DATABASE_URL` 的环境执行迁移 + `npm run db:verify`。
-- **线上平台真实 session 抽查**：本轮新错误文案与广场走查使用密码学格式一致的本地测试私钥 session，建议在 Eazo 线上正式环境再抽查一次真实平台签发 session。
-- **其他未变项**：歌词滚动条（`lyrics-ticker`）浏览器实机走查、`uncertain` `resume=1` 浏览器分支、Gate 1 创作者盲测。
+- **线上平台真实 session 抽查**：本轮新错误文案、广场与 5xx 走查使用密码学格式一致的本地测试私钥 session，建议在 Eazo 线上正式环境再抽查一次真实平台签发 session。
+- **其他未验证项**：歌词滚动条（`lyrics-ticker`）浏览器实机走查、**有 `providerTaskId` 的 `uncertain`**（如查询阶段超时 `PROVIDER_QUERY_FAILED`）点击「继续查询」触发 `resume=1` 恢复 `generating` 的浏览器分支（无 `taskId` 的 `PROVIDER_CREATE_UNCERTAIN` 分支已在上方 ③ 覆盖）、Gate 1 创作者盲测。

@@ -229,14 +229,19 @@ function normalizeTaskFailureCode(code?: string, message?: string): string {
 }
 
 function isUncertainCreateError(error: HappyShrimpError): boolean {
-  return error.code === "provider_unreachable" || error.code === "invalid_response";
+  // HTTP 5xx is uncertain too: the provider may have accepted the task before
+  // returning 5xx, so we never auto-retry and risk duplicate provider charges.
+  return (
+    error.code === "provider_unreachable" ||
+    error.code === "invalid_response" ||
+    error.code === "provider_unavailable"
+  );
 }
 
 function isRetryableCreateError(error: HappyShrimpError): boolean {
-  return (
-    error.retryable &&
-    (error.code === "rate_limited" || error.code === "provider_unavailable")
-  );
+  // Only explicit rate-limit responses auto-retry (with backoff). HTTP 5xx and
+  // network/parse failures are uncertain and never auto-retry.
+  return error.retryable && error.code === "rate_limited";
 }
 
 /** Provider-level failures that count toward opening the create circuit breaker. */

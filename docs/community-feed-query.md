@@ -93,7 +93,7 @@ SQL 键集条件（`src/lib/db/queries/tracks.ts` 的 `buildCursorWhere`）：
 ### 自动化检查与单元测试
 - 单测 `src/lib/community/feed-query.test.ts` 共 **13 项全部通过**（原 11 项 + 新增 2 项：`keyset cursor codec round-trips and rejects tampered, non-uuid or sort-mismatched cursors`、`isAfterFeedCursor and compareFeedOrder paginate without duplicates or gaps including ties`）。
 - 新增 `src/lib/mcp/tools/tracks.test.ts` **3 项全部通过**：`list_tracks` schema 默认值/枚举/limit 边界且不含 `userId`；handler 筛选 + 游标分页结果正确；非法游标返回 `isError: true`（不泄露堆栈）。
-- 全量 Node 回归（排除 timing 测试与 `bun:test` 的 `happyshrimp.test.ts`、`locale-sync-effect.test.tsx`，本机无 Bun）：**99/99 通过**。
+- 全量 Node 回归（排除 timing 测试与 `bun:test` 的 `happyshrimp.test.ts`、`locale-sync-effect.test.tsx`，本机无 Bun）：**100/100 通过**（社区分页落地时为 99/99，后续 5xx `uncertain` 不自动重试契约新增 1 项熔断联动测试后为 100 项）。
 - `npx tsc --noEmit`（0 错）、`npx eslint .`（0 错）、`npx next build`（通过）均通过。
 
 ### 真实 PostgreSQL 16.16（本地便携库，关闭 mock）
