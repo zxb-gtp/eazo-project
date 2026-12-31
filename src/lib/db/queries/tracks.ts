@@ -2,6 +2,12 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../client";
 import { trackLikes } from "../schema/track-likes";
 import { tracks, type Track } from "../schema/tracks";
+import type { GenerationTimedLyric } from "../schema/generation-jobs";
+import {
+  getMockTrackById,
+  getMockTracks,
+  previewMockEnabled,
+} from "@/lib/preview-mock";
 
 export type TrackWithLike = Track & { liked: boolean };
 
@@ -20,11 +26,32 @@ const baseSelect = {
   templateId: tracks.templateId,
   likesCount: tracks.likesCount,
   playsCount: tracks.playsCount,
+  audioStorageKey: tracks.audioStorageKey,
+  audioSource: tracks.audioSource,
+  audioDurationMs: tracks.audioDurationMs,
+  audioFormat: tracks.audioFormat,
+  audioSizeBytes: tracks.audioSizeBytes,
+  aiProvider: tracks.aiProvider,
+  aiModel: tracks.aiModel,
+  generationJobId: tracks.generationJobId,
+  hasVocals: tracks.hasVocals,
+  lyrics: tracks.lyrics,
+  timedLyrics: tracks.timedLyrics,
   createdAt: tracks.createdAt,
 };
 
+/** Public DTO: strips private storage coordinates before returning a track over HTTP. */
+export function stripTrackSecrets<T extends { audioStorageKey?: unknown }>(
+  track: T
+): Omit<T, "audioStorageKey"> {
+  const { audioStorageKey, ...safe } = track;
+  void audioStorageKey;
+  return safe;
+}
+
 /** Public feed, newest first. Optionally annotates the viewer's liked state. */
 export async function listTracks(opts: { viewerId?: string; limit?: number } = {}) {
+  if (previewMockEnabled()) return getMockTracks(opts.limit ?? 50);
   const limit = Math.min(opts.limit ?? 50, 100);
   const rows = await db.select(baseSelect).from(tracks).orderBy(desc(tracks.createdAt)).limit(limit);
 
@@ -42,6 +69,7 @@ export async function listTracks(opts: { viewerId?: string; limit?: number } = {
 }
 
 export async function getTrackById(id: string): Promise<Track | undefined> {
+  if (previewMockEnabled()) return getMockTrackById(id);
   const rows = await db.select().from(tracks).where(eq(tracks.id, id)).limit(1);
   return rows[0];
 }
@@ -58,6 +86,17 @@ export async function createTrack(data: {
   coverSeed: number;
   chartSeed: number;
   templateId: string;
+  audioStorageKey?: string | null;
+  audioSource?: "local_synth" | "ai" | "imported";
+  audioDurationMs?: number | null;
+  audioFormat?: string;
+  audioSizeBytes?: number | null;
+  aiProvider?: string | null;
+  aiModel?: string | null;
+  generationJobId?: string | null;
+  hasVocals?: boolean;
+  lyrics?: string | null;
+  timedLyrics?: GenerationTimedLyric[] | null;
 }): Promise<Track> {
   const rows = await db
     .insert(tracks)
@@ -73,8 +112,31 @@ export async function createTrack(data: {
       coverSeed: data.coverSeed,
       chartSeed: data.chartSeed,
       templateId: data.templateId,
+      audioStorageKey: data.audioStorageKey ?? null,
+      audioSource:
+        data.audioSource ?? (data.sourceType === "imported" ? "imported" : "local_synth"),
+      audioDurationMs: data.audioDurationMs ?? null,
+      audioFormat: data.audioFormat ?? "mp3",
+      audioSizeBytes: data.audioSizeBytes ?? null,
+      aiProvider: data.aiProvider ?? null,
+      aiModel: data.aiModel ?? null,
+      generationJobId: data.generationJobId ?? null,
+      hasVocals: data.hasVocals ?? false,
+      lyrics: data.lyrics ?? null,
+      timedLyrics: data.timedLyrics ?? null,
     })
     .returning();
+  return rows[0];
+}
+
+export async function findTrackByGenerationJobId(
+  generationJobId: string
+): Promise<Track | undefined> {
+  const rows = await db
+    .select()
+    .from(tracks)
+    .where(eq(tracks.generationJobId, generationJobId))
+    .limit(1);
   return rows[0];
 }
 

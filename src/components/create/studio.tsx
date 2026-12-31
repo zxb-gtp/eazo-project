@@ -1,13 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { auth, memory } from "@eazo/sdk";
 import { useEazo } from "@eazo/sdk/react";
 import { Upload, Play, Rocket, Loader2, AlertCircle, Sparkles, X } from "lucide-react";
-import { fetchTracks, publishTrack } from "@/lib/api";
+import {
+  acknowledgeGenerations,
+  createGeneration,
+  fetchGeneration,
+  fetchGenerationQuota,
+  fetchPendingGenerations,
+  fetchTracks,
+  GenerationApiError,
+  publishTrack,
+  type GenerationJobView,
+  type GenerationQuota,
+} from "@/lib/api";
+import { PendingGenerationsBanner } from "@/components/create/pending-generations-banner";
 import {
   templateById,
   chartForTemplate,
@@ -21,7 +33,10 @@ import type { ChartMode, NoteStyle } from "@/lib/game/chart";
 import { detectBpm } from "@/lib/game/bpm";
 import { hashSeed } from "@/lib/game/rng";
 import { audioSession } from "@/lib/game/audio-session";
+import { nextGenerationPollDelayMs } from "@/lib/music/poll-schedule";
 import type { Track } from "@/lib/db/schema/tracks";
+
+type GenMode = "ai" | "local";
 
 interface PendingTrack {
   title: string;
@@ -32,6 +47,10 @@ interface PendingTrack {
   sourceType: "generated" | "imported";
   coverSeed: number;
   chartSeed: number;
+  audioSource: "local_synth" | "ai" | "imported";
+  audioDurationMs: number | null;
+  generationJobId: string | null;
+  hasVocals: boolean;
 }
 
 /** Draft kept across Tab switches and /play/preview round-trips. */
@@ -43,11 +62,16 @@ interface StudioDraft {
   tplLanes: number;
   tplStyle: NoteStyle;
   pending: PendingTrack | null;
+  genMode?: GenMode;
+  makeInstrumental?: boolean;
+  activeJobId?: string | null;
 }
 
 const DRAFT_KEY = "eazo:draft";
 const TITLE_MAX = 40;
+const PROMPT_MAX = 500;
 const TAB_BAR_OFFSET = "calc(86px + 12px + env(safe-area-inset-bottom))";
+const LOCAL_SONG_DURATION_MS = 48_000;
 
 function parseBpm(prompt: string, fallbackSeed: number): number {
   const m = prompt.match(/\b(\d{2,3})\s*bpm\b/i);
@@ -70,6 +94,29 @@ function estimateDifficulty(prompt: string): number {
   return Math.min(12, Math.max(1, d));
 }
 
+function normalizePending(raw: Partial<PendingTrack> & { bpm: number }): PendingTrack {
+  const audioSource =
+    raw.audioSource === "ai" || raw.audioSource === "imported" || raw.audioSource === "local_synth"
+      ? raw.audioSource
+      : raw.sourceType === "imported"
+        ? "imported"
+        : "local_synth";
+  return {
+    title: typeof raw.title === "string" ? raw.title : "",
+    bpm: raw.bpm,
+    difficulty: typeof raw.difficulty === "number" ? raw.difficulty : 6,
+    tags: Array.isArray(raw.tags) ? raw.tags.filter((tag): tag is string => typeof tag === "string") : [],
+    prompt: typeof raw.prompt === "string" ? raw.prompt : null,
+    sourceType: raw.sourceType === "imported" ? "imported" : "generated",
+    coverSeed: typeof raw.coverSeed === "number" ? raw.coverSeed : 1,
+    chartSeed: typeof raw.chartSeed === "number" ? raw.chartSeed : 1,
+    audioSource,
+    audioDurationMs: typeof raw.audioDurationMs === "number" ? raw.audioDurationMs : null,
+    generationJobId: typeof raw.generationJobId === "string" ? raw.generationJobId : null,
+    hasVocals: raw.hasVocals === true,
+  };
+}
+
 function readDraft(): StudioDraft | null {
   try {
     const raw = window.sessionStorage.getItem(DRAFT_KEY);
@@ -83,7 +130,10 @@ function readDraft(): StudioDraft | null {
       tplMode: d.tplMode === "trackless" || d.tplMode === "ring" ? d.tplMode : "lane",
       tplLanes: d.tplLanes === 6 || d.tplLanes === 8 ? d.tplLanes : 4,
       tplStyle: d.tplStyle === "hold" || d.tplStyle === "mixed" ? d.tplStyle : "dot",
-      pending: d.pending && typeof d.pending.bpm === "number" ? d.pending : null,
+      pending: d.pending && typeof d.pending.bpm === "number" ? normalizePending(d.pending) : null,
+      genMode: d.genMode === "local" ? "local" : "ai",
+      makeInstrumental: d.makeInstrumental !== false,
+      activeJobId: typeof d.activeJobId === "string" && d.activeJobId.length > 0 ? d.activeJobId : null,
     };
   } catch {
     return null;
@@ -286,10 +336,19 @@ export function Studio() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const user = useEazo((s) => s.auth.user);
+  const userId = user?.id ?? null;
 
   const [prompt, setPrompt] = useState(t("create.promptDefault"));
   const [progress, setProgress] = useState(0);
-  const [genState, setGenState] = useState<"idle" | "generating" | "done">("idle");
+  const [genState, setGenState] = useState<"idle" | "generating" | "done" | "error">("idle");
+  const [genMode, setGenMode] = useState<GenMode>("ai");
+  const [makeInstrumental, setMakeInstrumental] = useState(true);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [currentJob, setCurrentJob] = useState<GenerationJobView | null>(null);
+  const [jobError, setJobError] = useState<{ code: string; message: string } | null>(null);
+  const [pendingResults, setPendingResults] = useState<GenerationJobView[]>([]);
+  const [quota, setQuota] = useState<GenerationQuota | null>(null);
+  const [softTimeoutMs, setSoftTimeoutMs] = useState(120_000);
   const [pending, setPending] = useState<PendingTrack | null>(null);
   const [importName, setImportName] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
@@ -302,7 +361,7 @@ export function Studio() {
   const [importError, setImportError] = useState(false);
   const [stepAnnouncement, setStepAnnouncement] = useState("");
   const [draftExitHref, setDraftExitHref] = useState<string | null>(null);
-  const [loginPanel, setLoginPanel] = useState(false);
+  const [loginPanel, setLoginPanel] = useState<null | "publish" | "generate">(null);
   const [loggingIn, setLoggingIn] = useState(false);
   const genTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -310,14 +369,27 @@ export function Studio() {
   const hydrated = useRef(false);
   const skipSave = useRef(false);
   const pendingRef = useRef<PendingTrack | null>(null);
+  const pollFailuresRef = useRef(0);
+  const pollCountRef = useRef(0);
 
   const tplId = templateIdFor(tplMode, tplMode === "lane" ? tplLanes : 0, tplStyle);
   const activeTemplate = templateById(tplId);
   const lastAnnouncedTemplate = useRef(tplId);
 
   const draftSnapshot = useCallback(
-    (): StudioDraft => ({ prompt, title, importName, tplMode, tplLanes, tplStyle, pending }),
-    [prompt, title, importName, tplMode, tplLanes, tplStyle, pending]
+    (): StudioDraft => ({
+      prompt,
+      title,
+      importName,
+      tplMode,
+      tplLanes,
+      tplStyle,
+      pending,
+      genMode,
+      makeInstrumental,
+      activeJobId,
+    }),
+    [prompt, title, importName, tplMode, tplLanes, tplStyle, pending, genMode, makeInstrumental, activeJobId]
   );
 
   // Restore a pending draft on mount (Tab switch or /play/preview round-trip).
@@ -334,10 +406,21 @@ export function Studio() {
       setTplMode(draft.tplMode);
       setTplLanes(draft.tplLanes);
       setTplStyle(draft.tplStyle);
+      setGenMode(draft.genMode ?? "ai");
+      setMakeInstrumental(draft.makeInstrumental !== false);
       setPending(draft.pending);
-      setProgress(draft.pending ? 100 : 0);
-      setGenState(draft.pending ? "done" : "idle");
-      if (draft.pending) toast.info(t("create.draftRestored"));
+      if (draft.pending) {
+        setProgress(100);
+        setGenState("done");
+        toast.info(t("create.draftRestored"));
+      } else if (draft.activeJobId) {
+        setActiveJobId(draft.activeJobId);
+        setGenState("generating");
+        setProgress(24);
+      } else {
+        setProgress(0);
+        setGenState("idle");
+      }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -374,6 +457,53 @@ export function Studio() {
     if (genTimer.current) clearInterval(genTimer.current);
   }, []);
 
+  const refreshQuota = useCallback(async () => {
+    if (!user) {
+      setQuota(null);
+      return;
+    }
+    try {
+      const res = await fetchGenerationQuota();
+      setQuota(res.quota);
+      if (typeof res.softTimeoutMs === "number" && res.softTimeoutMs > 0) {
+        setSoftTimeoutMs(res.softTimeoutMs);
+      }
+    } catch {
+      /* quota indicator is best-effort */
+    }
+  }, [user]);
+
+  useEffect(() => {
+    queueMicrotask(() => void refreshQuota());
+  }, [refreshQuota]);
+
+  // In-app completion reminder: fetch jobs that finished while the user was
+  // away (unacknowledged results) on mount and whenever the page becomes visible.
+  useEffect(() => {
+    if (!userId) {
+      queueMicrotask(() => setPendingResults([]));
+      return;
+    }
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const jobs = await fetchPendingGenerations();
+        if (!cancelled) setPendingResults(jobs);
+      } catch {
+        /* reminder is best-effort */
+      }
+    };
+    const onVisibilityChange = () => {
+      if (!cancelled && !document.hidden) void load();
+    };
+    queueMicrotask(() => void load());
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [userId]);
+
   // Announce template changes to screen readers without announcing every note.
   useEffect(() => {
     if (lastAnnouncedTemplate.current === tplId) return;
@@ -403,12 +533,20 @@ export function Studio() {
     return () => document.removeEventListener("click", onCapture, true);
   }, [draftExitHref]);
 
-  const buildGenerated = useCallback(
-    (text: string): PendingTrack => {
+  const buildPending = useCallback(
+    (
+      text: string,
+      audioSource: "ai" | "local_synth",
+      extra: {
+        generationJobId?: string;
+        audioDurationMs?: number;
+        hasVocals?: boolean;
+      } = {}
+    ): PendingTrack => {
       const seed = (hashSeed(text + (remixOf ? remixOf.id : "")) >>> 0) || 1;
       const baseSeed = remixOf ? remixOf.chartSeed + 7 : seed;
       const baseCover = remixOf ? remixOf.coverSeed + 13 : seed;
-      const tags = ["AI 生成"];
+      const tags = [audioSource === "ai" ? "AI 生成" : "本地合成"];
       if (/双押|chord/i.test(text)) tags.push("双押");
       if (/高速|hard|fast/i.test(text)) tags.push("高速");
       return {
@@ -420,32 +558,264 @@ export function Studio() {
         sourceType: "generated",
         coverSeed: baseCover % 1_000_000,
         chartSeed: baseSeed % 1_000_000,
+        audioSource,
+        audioDurationMs:
+          audioSource === "local_synth"
+            ? LOCAL_SONG_DURATION_MS
+            : (extra.audioDurationMs ?? null),
+        generationJobId: extra.generationJobId ?? null,
+        hasVocals: audioSource === "ai" ? extra.hasVocals === true : false,
       };
     },
     [remixOf]
   );
+
+  const runLocalGeneration = useCallback(
+    (text: string) => {
+      if (genTimer.current) clearInterval(genTimer.current);
+      setActiveJobId(null);
+      setCurrentJob(null);
+      setJobError(null);
+      const pendingTrack = buildPending(text, "local_synth", {
+        audioDurationMs: LOCAL_SONG_DURATION_MS,
+      });
+      setPending(pendingTrack);
+      setGenState("generating");
+      setProgress(0);
+      let p = 0;
+      genTimer.current = setInterval(() => {
+        p = Math.min(100, p + 9 + Math.round(Math.random() * 8));
+        setProgress(p);
+        if (p >= 100) {
+          if (genTimer.current) clearInterval(genTimer.current);
+          setGenState("done");
+          toast.success(t("create.done"));
+        }
+      }, 320);
+    },
+    [buildPending, t]
+  );
+
+  /** The user has seen this result in Studio: drop the reminder row and mark it acknowledged. */
+  const acknowledgePendingResult = useCallback((jobId: string) => {
+    setPendingResults((prev) => (prev.some((job) => job.id === jobId) ? prev.filter((job) => job.id !== jobId) : prev));
+    void acknowledgeGenerations([jobId]).catch(() => {});
+  }, []);
+
+  const applyJobUpdate = useCallback(
+    (job: GenerationJobView) => {
+      setCurrentJob(job);
+      if (job.status === "succeeded") {
+        acknowledgePendingResult(job.id);
+        setPending(
+          buildPending(job.prompt, "ai", {
+            generationJobId: job.id,
+            audioDurationMs: job.actualDurationMs ?? LOCAL_SONG_DURATION_MS,
+            hasVocals: !job.makeInstrumental,
+          })
+        );
+        setProgress(100);
+        setGenState("done");
+        setJobError(null);
+        setActiveJobId(null);
+        toast.success(t("create.done"));
+        void refreshQuota();
+        return;
+      }
+      if (job.status === "queued" || job.status === "generating") {
+        setActiveJobId(job.id);
+        setGenState("generating");
+        setJobError(null);
+        setProgress(
+          job.status === "queued"
+            ? 12
+            : Math.min(92, 26 + Math.floor(job.elapsedMs / 1000) * 1.1)
+        );
+        return;
+      }
+      if (job.status === "failed" || job.status === "canceled") {
+        acknowledgePendingResult(job.id);
+      }
+      setGenState("error");
+      setJobError({ code: job.errorCode ?? job.status, message: job.errorMessage ?? "" });
+      setActiveJobId(job.status === "uncertain" ? job.id : null);
+      void refreshQuota();
+    },
+    [acknowledgePendingResult, buildPending, refreshQuota, t]
+  );
+
+  const startAiGeneration = useCallback(
+    async (text: string, requestId?: string, assumeAuthed = false) => {
+      const trimmed = text.trim();
+      if (!trimmed) {
+        toast.info(t("create.promptPlaceholder"));
+        return;
+      }
+      if (trimmed.length > PROMPT_MAX) {
+        toast.info(t("create.promptTooLong", { max: PROMPT_MAX }));
+        return;
+      }
+      if (!user && !assumeAuthed) {
+        setLoginPanel("generate");
+        return;
+      }
+      if (genTimer.current) clearInterval(genTimer.current);
+      setPending(null);
+      setCurrentJob(null);
+      setJobError(null);
+      setGenState("generating");
+      setProgress(8);
+      setActiveJobId(null);
+      const clientRequestId =
+        requestId ??
+        (typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? `gen-${crypto.randomUUID()}`
+          : `gen-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+      try {
+        const { job } = await createGeneration({
+          prompt: trimmed,
+          makeInstrumental,
+          clientRequestId,
+        });
+        applyJobUpdate(job);
+      } catch (error) {
+        setGenState("error");
+        if (error instanceof GenerationApiError) {
+          setJobError({ code: error.code, message: error.message });
+          if (error.code === "daily_limit_reached") void refreshQuota();
+        } else {
+          setJobError({ code: "network_error", message: error instanceof Error ? error.message : "" });
+        }
+      }
+    },
+    [applyJobUpdate, makeInstrumental, refreshQuota, t, user]
+  );
+
+  // Poll active generation job; survives Tab switches via sessionStorage draft.
+  // The interval backs off (2s → 4s → 8s → 10s) and pauses while the page is hidden
+  // so background tabs / WebViews do not keep querying the paid provider via the API.
+  useEffect(() => {
+    if (!activeJobId || !user) return;
+    const jobId = activeJobId;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    pollFailuresRef.current = 0;
+    pollCountRef.current = 0;
+
+    function clearTimer() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+    function isHidden() {
+      return typeof document !== "undefined" && document.hidden;
+    }
+    function schedule(delay: number) {
+      clearTimer();
+      if (cancelled || isHidden()) return;
+      timer = setTimeout(() => void tick(), delay);
+    }
+    async function tick() {
+      try {
+        const job = await fetchGeneration(jobId);
+        if (cancelled) return;
+        pollFailuresRef.current = 0;
+        applyJobUpdate(job);
+        if (job.status === "queued" || job.status === "generating") {
+          const delay = nextGenerationPollDelayMs(pollCountRef.current);
+          pollCountRef.current += 1;
+          schedule(delay);
+        }
+      } catch (error) {
+        if (cancelled) return;
+        pollFailuresRef.current += 1;
+        if (pollFailuresRef.current >= 3) {
+          setGenState("error");
+          setJobError({
+            code: error instanceof GenerationApiError ? error.code : "poll_failed",
+            message: error instanceof Error ? error.message : "",
+          });
+          setActiveJobId(null);
+        } else {
+          schedule(3_000);
+        }
+      }
+    }
+    function onVisibilityChange() {
+      if (cancelled || isHidden()) return;
+      clearTimer();
+      void tick();
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    schedule(250);
+    return () => {
+      cancelled = true;
+      clearTimer();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [activeJobId, user, applyJobUpdate]);
 
   const handleGenerate = useCallback(() => {
     if (!prompt.trim()) {
       toast.info(t("create.promptPlaceholder"));
       return;
     }
-    if (genTimer.current) clearInterval(genTimer.current);
-    const pendingTrack = buildGenerated(prompt);
-    setPending(pendingTrack);
+    if (genMode === "local") {
+      runLocalGeneration(prompt);
+    } else {
+      void startAiGeneration(prompt);
+    }
+  }, [genMode, prompt, runLocalGeneration, startAiGeneration, t]);
+
+  const handleLocalFallback = useCallback(() => {
+    const text = (currentJob?.prompt ?? prompt).trim();
+    if (!text) return;
+    setActiveJobId(null);
+    setCurrentJob(null);
+    setJobError(null);
+    toast.info(t("create.fallbackToast"));
+    runLocalGeneration(text);
+  }, [currentJob, prompt, runLocalGeneration, t]);
+
+  const handleResumeJob = useCallback(async () => {
+    if (!activeJobId) return;
     setGenState("generating");
-    setProgress(0);
-    let p = 0;
-    genTimer.current = setInterval(() => {
-      p = Math.min(100, p + 9 + Math.round(Math.random() * 8));
-      setProgress(p);
-      if (p >= 100) {
-        if (genTimer.current) clearInterval(genTimer.current);
-        setGenState("done");
-        toast.success(t("create.done"));
-      }
-    }, 320);
-  }, [prompt, t, buildGenerated]);
+    setJobError(null);
+    try {
+      const job = await fetchGeneration(activeJobId, { resume: true });
+      applyJobUpdate(job);
+    } catch (error) {
+      setGenState("error");
+      setJobError({
+        code: error instanceof GenerationApiError ? error.code : "network_error",
+        message: error instanceof Error ? error.message : "",
+      });
+    }
+  }, [activeJobId, applyJobUpdate]);
+
+  const handleRetryGeneration = useCallback(() => {
+    const text = currentJob?.prompt ?? prompt;
+    setJobError(null);
+    setGenMode("ai");
+    void startAiGeneration(text);
+  }, [currentJob, prompt, startAiGeneration]);
+
+  const handleOpenPendingResult = useCallback(
+    (job: GenerationJobView) => {
+      if (genState === "generating") return;
+      // applyJobUpdate fills the chart preview (succeeded) or the error panel
+      // (failed/canceled) and acknowledges the result in-app.
+      applyJobUpdate(job);
+    },
+    [applyJobUpdate, genState]
+  );
+
+  const handleDismissPendingResults = useCallback(() => {
+    const ids = pendingResults.map((job) => job.id);
+    setPendingResults([]);
+    if (ids.length > 0) void acknowledgeGenerations(ids).catch(() => {});
+  }, [pendingResults]);
 
   const handleImport = useCallback(
     async (file: File) => {
@@ -465,6 +835,10 @@ export function Studio() {
         const name = file.name.replace(/\.[^.]+$/, "");
         const difficulty = bpm >= 150 ? 9 : bpm >= 120 ? 7 : 5;
         const seed = (hashSeed(file.name) >>> 0) || 1;
+        if (genTimer.current) clearInterval(genTimer.current);
+        setActiveJobId(null);
+        setCurrentJob(null);
+        setJobError(null);
         setPending({
           title: name,
           bpm,
@@ -474,6 +848,10 @@ export function Studio() {
           sourceType: "imported",
           coverSeed: seed,
           chartSeed: (seed + 101) % 1_000_000,
+          audioSource: "imported",
+          audioDurationMs: Math.round(buffer.duration * 1000),
+          generationJobId: null,
+          hasVocals: false,
         });
         setTitle(name);
         setImportName(name);
@@ -498,9 +876,14 @@ export function Studio() {
       coverSeed: String(p.coverSeed),
       chartSeed: String(p.chartSeed),
       sourceType: p.sourceType,
+      audioSource: p.audioSource,
       title: p.title || "未命名作品",
       tpl: tplId,
     });
+    if (p.audioDurationMs) q.set("durationMs", String(p.audioDurationMs));
+    if (p.audioSource === "ai" && p.generationJobId) {
+      q.set("generationJobId", p.generationJobId);
+    }
     router.push(`/play/preview?${q.toString()}&t=${Date.now()}`);
   }, [pending, router, tplId]);
 
@@ -522,6 +905,8 @@ export function Studio() {
         coverSeed: pending.coverSeed,
         chartSeed: pending.chartSeed,
         templateId: tplId,
+        audioDurationMs: pending.audioDurationMs ?? undefined,
+        generationJobId: pending.generationJobId ?? undefined,
       });
       audioSession.remove("imported:preview");
       memory
@@ -553,7 +938,7 @@ export function Studio() {
       return;
     }
     if (!user) {
-      setLoginPanel(true);
+      setLoginPanel("publish");
       return;
     }
     await publishNow();
@@ -562,17 +947,22 @@ export function Studio() {
   // Sign in without losing the publish intent: resume the exact publish after success.
   const handleLoginContinue = useCallback(async () => {
     if (loggingIn) return;
+    const intent = loginPanel;
     setLoggingIn(true);
     try {
       await auth.login();
-      setLoginPanel(false);
-      void publishNow();
+      setLoginPanel(null);
+      if (intent === "generate") {
+        void startAiGeneration(prompt, undefined, true);
+      } else {
+        void publishNow();
+      }
     } catch {
       /* keep the panel open so the user can retry or choose "later" */
     } finally {
       setLoggingIn(false);
     }
-  }, [loggingIn, publishNow]);
+  }, [loggingIn, loginPanel, prompt, publishNow, startAiGeneration]);
 
   const keepDraftAndLeave = useCallback(() => {
     const href = draftExitHref;
@@ -602,18 +992,47 @@ export function Studio() {
       ? activeTemplate.keyLabels
       : Array.from({ length: previewSlots }, (_, i) => String(i + 1));
 
+  const aiWorking = genMode === "ai" && genState === "generating";
   const genStage =
     genState === "done" || progress >= 100
       ? t("create.generateStageDone")
-      : progress < 45
-        ? t("create.generateStageSynth")
-        : t("create.generateStageChart");
+      : genState === "error"
+        ? t("create.generateStageError")
+        : aiWorking
+          ? currentJob?.status === "queued"
+            ? t("create.generateStageQueued")
+            : t("create.generateStageAi")
+          : progress < 45
+            ? t("create.generateStageSynth")
+            : t("create.generateStageChart");
   const genStateLabel =
     genState === "idle"
       ? t("create.standby")
       : genState === "done"
         ? t("create.done")
-        : `${t("create.generateSimulated")} · ${genStage}`;
+        : genState === "error"
+          ? t("create.generateStageError")
+          : aiWorking
+            ? `${t("create.generateAi")} · ${genStage}`
+            : `${t("create.generateLocal")} · ${genStage}`;
+  const genErrorMessage = jobError
+    ? t(`create.genError.${jobError.code}`, { defaultValue: "" }) ||
+      t("create.genError.generic")
+    : "";
+  const canRetryGeneration =
+    !!jobError &&
+    currentJob?.status !== "uncertain" &&
+    ![
+      "daily_limit_reached",
+      "insufficient_balance",
+      "provider_disabled",
+      "provider_not_configured",
+      "storage_not_configured",
+    ].includes(jobError.code);
+  const showSoftTimeoutHint =
+    aiWorking && currentJob?.softTimeoutReached === true;
+  const generating = genState === "generating";
+  const pendingReminders = pendingResults.filter((job) => job.id !== activeJobId);
 
   return (
     <div
@@ -644,20 +1063,104 @@ export function Studio() {
             </div>
           )}
 
+          <PendingGenerationsBanner
+            jobs={pendingReminders}
+            busy={generating}
+            onOpen={handleOpenPendingResult}
+            onDismiss={handleDismissPendingResults}
+          />
+
           {/* Studio card */}
           <div className="mt-5 rounded-[var(--r-card)] border border-[var(--line)] p-4 neon-panel" style={{ boxShadow: "var(--shadow)" }} data-el="studio-card">
-            <textarea
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder={t("create.promptPlaceholder")}
-              rows={4}
-              className="w-full resize-none rounded-[var(--r-input)] border border-[var(--line)] bg-black/35 p-4 text-[15px] leading-relaxed text-[var(--ink)] outline-none transition-shadow duration-[280ms] ease-out placeholder:text-[var(--muted)] focus:border-[var(--primary)] focus:shadow-[0_0_0_3px_rgba(230,0,18,.18)]"
-              data-el="prompt-input"
-            />
+            <div className="relative">
+              <textarea
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder={t("create.promptPlaceholder")}
+                rows={4}
+                maxLength={PROMPT_MAX}
+                className="w-full resize-none rounded-[var(--r-input)] border border-[var(--line)] bg-black/35 p-4 pb-7 text-[15px] leading-relaxed text-[var(--ink)] outline-none transition-shadow duration-[280ms] ease-out placeholder:text-[var(--muted)] focus:border-[var(--primary)] focus:shadow-[0_0_0_3px_rgba(230,0,18,.18)]"
+                data-el="prompt-input"
+              />
+              <span
+                className="pointer-events-none absolute bottom-2 right-3 text-[11px] tabular-nums text-[var(--muted)]"
+                data-el="prompt-count"
+              >
+                {prompt.length}/{PROMPT_MAX}
+              </span>
+            </div>
+
+            {/* Generation source: real AI (paid, login required) or local synth (free fallback) */}
+            <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label={t("create.modeLabel")}>
+              <button
+                type="button"
+                onClick={() => setGenMode("ai")}
+                disabled={generating}
+                aria-pressed={genMode === "ai"}
+                className="min-h-[40px] rounded-full border px-3 text-[12px] font-bold transition-colors disabled:opacity-60"
+                style={
+                  genMode === "ai"
+                    ? { background: "var(--grad)", borderColor: "transparent", color: "#fff" }
+                    : { background: "var(--chip-bg)", borderColor: "var(--line)", color: "var(--muted)" }
+                }
+                data-el="gen-mode-ai"
+              >
+                {t("create.modeAi")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setGenMode("local")}
+                disabled={generating}
+                aria-pressed={genMode === "local"}
+                className="min-h-[40px] rounded-full border px-3 text-[12px] font-bold transition-colors disabled:opacity-60"
+                style={
+                  genMode === "local"
+                    ? { background: "var(--grad)", borderColor: "transparent", color: "#fff" }
+                    : { background: "var(--chip-bg)", borderColor: "var(--line)", color: "var(--muted)" }
+                }
+                data-el="gen-mode-local"
+              >
+                {t("create.modeLocal")}
+              </button>
+            </div>
+
+            {genMode === "ai" && (
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex gap-1.5" role="group" aria-label={t("create.voiceLabel")}>
+                  {([
+                    [true, "create.voiceInstrumental"],
+                    [false, "create.voiceVocal"],
+                  ] as const).map(([instrumental, labelKey]) => (
+                    <button
+                      key={labelKey}
+                      type="button"
+                      onClick={() => setMakeInstrumental(instrumental)}
+                      disabled={generating}
+                      aria-pressed={makeInstrumental === instrumental}
+                      className="min-h-[34px] rounded-full border px-3 text-[11px] font-bold disabled:opacity-60"
+                      style={
+                        makeInstrumental === instrumental
+                          ? { background: "rgba(255,201,64,.14)", borderColor: "rgba(255,201,64,.45)", color: "var(--accent)" }
+                          : { background: "var(--chip-bg)", borderColor: "var(--line)", color: "var(--muted)" }
+                      }
+                      data-el={instrumental ? "voice-instrumental" : "voice-vocal"}
+                    >
+                      {t(labelKey)}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] text-[var(--muted)]" data-el="quota-hint">
+                  {quota
+                    ? t("create.quotaRemaining", { n: quota.remaining, limit: quota.limit })
+                    : t("create.quotaUnknown")}
+                </span>
+              </div>
+            )}
+
             <div className="mt-3 flex gap-2.5">
               <button
                 onClick={() => fileRef.current?.click()}
-                disabled={importing || genState === "generating"}
+                disabled={importing || generating}
                 className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full border border-[var(--line)] bg-[var(--chip-bg)] px-4 text-[13px] font-bold text-[var(--ink)] transition-colors duration-[260ms] ease-out hover:border-[var(--primary)] disabled:opacity-50"
                 data-el="import-button"
               >
@@ -666,12 +1169,12 @@ export function Studio() {
               </button>
               <button
                 onClick={handleGenerate}
-                disabled={genState === "generating"}
+                disabled={generating}
                 className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full px-4 text-[13px] font-black text-white transition-transform duration-[260ms] ease-out active:scale-[.96] disabled:opacity-60"
                 style={{ background: "var(--grad)", boxShadow: "0 10px 28px rgba(230,0,18,.32)" }}
                 data-el="generate-button"
               >
-                {genState === "generating" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                 {t("create.generate")}
               </button>
             </div>
@@ -711,11 +1214,11 @@ export function Studio() {
               </div>
             )}
 
-            {/* Progress tubes — simulated generation, staged copy + progressbar semantics */}
+            {/* Progress tubes — AI job progress or local synth progress */}
             <div
               className="mt-4 flex h-[54px] items-end justify-between gap-2"
               role="progressbar"
-              aria-label={t("create.generateSimulated")}
+              aria-label={t("create.generateProgress")}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={progress}
@@ -741,11 +1244,83 @@ export function Studio() {
             </div>
             <div className="mt-2 flex items-center justify-between gap-2 text-[12px] text-[var(--muted)]">
               <span className="flex min-w-0 items-center gap-1.5" data-el="gen-state">
-                {genState === "generating" && <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden />}
+                {generating && <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden />}
                 <span className="truncate">{genStateLabel}</span>
               </span>
               <span className="shrink-0 font-mono tabular-nums text-[var(--ink)]">{progress}%</span>
             </div>
+
+            {showSoftTimeoutHint && (
+              <div
+                role="status"
+                className="mt-2.5 flex flex-wrap items-center gap-2 rounded-[var(--r-input)] border px-3 py-2 text-[12px] leading-snug text-[var(--ink)]"
+                style={{ borderColor: "rgba(255,201,64,.4)", background: "rgba(255,201,64,.08)" }}
+                data-el="soft-timeout-hint"
+              >
+                <span className="flex-1">
+                  {t("create.softTimeoutHint", { seconds: Math.round(softTimeoutMs / 1000) })}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLocalFallback}
+                  className="min-h-[36px] rounded-full border px-3 text-[12px] font-bold"
+                  style={{ borderColor: "rgba(255,201,64,.45)", color: "var(--accent)" }}
+                  data-el="fallback-local-soft"
+                >
+                  {t("create.fallbackLocal")}
+                </button>
+              </div>
+            )}
+
+            {genState === "error" && jobError && (
+              <div
+                role="alert"
+                className="mt-2.5 rounded-[var(--r-input)] border px-3 py-2.5 text-[12px] leading-snug text-[var(--ink)]"
+                style={{ borderColor: "rgba(230,0,18,.5)", background: "rgba(230,0,18,.10)" }}
+                data-el="generation-error"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold">{genErrorMessage}</p>
+                    {jobError.message && (
+                      <p className="mt-0.5 break-words text-[11px] text-[var(--muted)]">{jobError.message}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {currentJob?.status === "uncertain" && activeJobId && (
+                    <button
+                      type="button"
+                      onClick={() => void handleResumeJob()}
+                      className="min-h-[38px] rounded-full border border-[var(--line)] bg-[var(--chip-bg)] px-3 text-[12px] font-bold text-[var(--ink)]"
+                      data-el="generation-resume"
+                    >
+                      {t("create.resumeQuery")}
+                    </button>
+                  )}
+                  {canRetryGeneration && (
+                    <button
+                      type="button"
+                      onClick={handleRetryGeneration}
+                      className="min-h-[38px] rounded-full border border-[var(--line)] bg-[var(--chip-bg)] px-3 text-[12px] font-bold text-[var(--ink)]"
+                      data-el="generation-retry"
+                    >
+                      {t("common.retry")}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleLocalFallback}
+                    className="min-h-[38px] rounded-full px-3 text-[12px] font-black text-white"
+                    style={{ background: "var(--grad)" }}
+                    data-el="fallback-local"
+                  >
+                    {t("create.fallbackLocal")}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Chart preview */}
@@ -943,14 +1518,14 @@ export function Studio() {
       {loginPanel && (
         <DecisionSheet
           titleId="studio-publish-login-title"
-          title={t("create.publishLoginTitle")}
-          description={t("create.publishLoginDesc")}
+          title={t(loginPanel === "generate" ? "create.loginGenerateTitle" : "create.publishLoginTitle")}
+          description={t(loginPanel === "generate" ? "create.loginGenerateDesc" : "create.publishLoginDesc")}
           dismissLabel={t("common.close")}
-          onDismiss={() => setLoginPanel(false)}
+          onDismiss={() => setLoginPanel(null)}
         >
           <button
             type="button"
-            onClick={() => setLoginPanel(false)}
+            onClick={() => setLoginPanel(null)}
             className="flex h-[44px] flex-1 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--chip-bg)] px-4 text-[13px] font-bold text-[var(--muted)]"
           >
             {t("create.publishLoginLater")}

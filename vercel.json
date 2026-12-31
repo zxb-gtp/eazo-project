@@ -16,6 +16,14 @@
         {
             "path": "/api/notifications/cron/daily-digest",
             "schedule": "0 17 * * *"
+        },
+        {
+            "path": "/api/internal/cost-digest",
+            "schedule": "55 15 * * *"
+        },
+        {
+            "path": "/api/internal/generation-sweep",
+            "schedule": "*/2 * * * *"
         }
     ]
 }

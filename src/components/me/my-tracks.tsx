@@ -196,7 +196,11 @@ export function MyTracks() {
                   <b className="block truncate text-[14px] font-bold text-[var(--ink)]">{track.title}</b>
                   <span className="mt-1 flex items-center gap-2 text-[11px] tabular-nums text-[var(--muted)]">
                     <span className="rounded-full border border-[var(--line)] bg-[var(--chip-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">
-                      {track.sourceType === "imported" ? t("me.importedTag") : t("me.generatedTag")}
+                      {track.sourceType === "imported" || track.audioSource === "imported"
+                        ? t("me.importedTag")
+                        : track.audioSource === "local_synth"
+                          ? t("me.localSynthTag")
+                          : t("me.generatedTag")}
                     </span>
                     {track.bpm} BPM · Lv.{track.difficulty}
                   </span>

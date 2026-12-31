@@ -13,6 +13,8 @@ export interface PublishTrackInput {
   coverSeed: number;
   chartSeed: number;
   templateId: string;
+  audioDurationMs?: number;
+  generationJobId?: string;
 }
 
 export async function fetchTracks(limit = 50): Promise<TrackWithLike[]> {

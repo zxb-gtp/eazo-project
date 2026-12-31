@@ -13,6 +13,7 @@
     "sdk:watch": "bun run scripts/sdk-watch.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun src/lib/db/migrate.ts",
+    "db:migrate:node": "node --import tsx src/lib/db/migrate.ts",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "db:drop": "drizzle-kit drop"

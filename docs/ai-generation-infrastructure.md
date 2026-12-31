@@ -1,0 +1,69 @@
+# AI 音乐生成：存储与数据库决策
+
+> 日期：2026-12-31｜对应 PRD v1.2、迁移 `0002_ai_generation_jobs.sql`、`0003_ai_generation_workflow.sql`
+
+## 决策
+
+| 项 | 结论 |
+|---|---|
+| 对象存储 | 默认用 **Eazo 内置对象存储**（平台自带，不需要另购桶、AK/SK 或填连接地址）。保留 `AUDIO_STORAGE_*` S3 兼容适配器，作为严格私有桶的升级路径。 |
+| 数据库 | 用 **Eazo 内置 PostgreSQL**（平台在部署环境注入 `DATABASE_URL`）。本地无 `DATABASE_URL` 时保持 `EAZO_LOCAL_PREVIEW_MOCK=1` 预览模式。 |
+| 不采用的方案 | 现阶段不新开阿里云 OSS：需要额外创建私有桶和 RAM Key，且当前账户余额需优先留给百炼音乐生成。 |
+
+## 存储驱动选择
+
+`src/lib/music/audio-storage.ts` 的 `getAudioStorage()` 按以下顺序选择（`AUDIO_STORAGE_DRIVER` 默认 `auto`）：
+
+1. `AUDIO_STORAGE_DRIVER=s3`：只用 S3 兼容私有桶；缺字段则视为未配置。
+2. `AUDIO_STORAGE_DRIVER=eazo`：只用 Eazo 内置对象存储，要求有 `EAZO_APP_ID`。
+3. `AUDIO_STORAGE_DRIVER=none`：关闭 AI 音频存储。
+4. `auto`：
+   - `AUDIO_STORAGE_ENDPOINT/REGION/BUCKET/ACCESS_KEY_ID/SECRET_ACCESS_KEY` 齐全 → S3 私有桶（优先）；
+   - `EAZO_LOCAL_PREVIEW_MOCK=1` → 不启用（本地预览不会误调平台）；
+   - 同时有 `EAZO_APP_ID` 与 `EAZO_PRIVATE_KEY` → Eazo 内置对象存储；
+   - 否则未配置，创建 AI 任务时返回 `storage_not_configured`，不会调用付费生成。
+
+Eazo 运行时只需要平台已有的 `EAZO_APP_ID`；API 基地址取 `EAZO_PLATFORM_API_BASE` / `EAZO_API_BASE` / `NEXT_PUBLIC_EAZO_API_BASE`，默认 `https://eazo.ai`。
+
+## Eazo 存储读写流程
+
+- 上传（生成成功后）：`POST {apiBase}/api/open/storage-credentials`，请求体 `{ appId, path }`，其中 `path = generation/<jobId>/audio.<mp3|wav>`；拿到 `uploadUrl` 后带 `Content-Type` PUT 音频字节。
+- 数据库保存：`generation_jobs.audio_storage_key` / `tracks.audio_storage_key` 只保存相对路径 `generation/<jobId>/audio.<format>`（播放真相源）。
+- 播放：试听接口 `GET /api/generations/:id/audio-url` 或作品页 `/play/[id]` 在通过登录/归属校验后，由服务端即时调用 `storage.getSignedUrl(key)` 换取 Eazo 返回的 `publicUrl`；该 URL 不写库、不返回给未授权用户。
+- 平台限制：Eazo 内置存储返回的是持久 CDN URL，复制出去可能被公开访问，平台文档明确提醒“不要把 URL 本身当授权”。音乐预览/作品属于可分享内容，V1 接受此限制；若后续需要严格私有 ACL 或短时签名 URL，填入 `AUDIO_STORAGE_*`（如阿里云 OSS 的 S3 兼容 Endpoint `https://s3.oss-{region}.aliyuncs.com`，`AUDIO_STORAGE_FORCE_PATH_STYLE=false`）即可切换，业务代码不变。
+
+## 数据库与迁移
+
+- 表结构与迁移：`src/lib/db/schema/generation-jobs.ts`、`tracks.ts` 扩展、`src/lib/db/migrations/0002_ai_generation_jobs.sql`、`0003_ai_generation_workflow.sql`（`generation_jobs` 新增 `lyrics` / `timed_lyrics` / `duration_retry_count` / `result_acknowledged_at`，`tracks` 新增 `lyrics` / `timed_lyrics`）。
+- 迁移脚本会依次读取 `.env.local`、`.env`，也直接读取进程环境变量（部署环境由平台注入 `DATABASE_URL`）。
+- 执行命令（二选一）：
+  - `bun run db:migrate`
+  - `npm run db:migrate:node`（等价于 `node --import tsx src/lib/db/migrate.ts`）
+- 本地当前状态：`.env.local` 没有 `DATABASE_URL`，且 `EAZO_LOCAL_PREVIEW_MOCK=1`，因此 `0002` / `0003` 尚未在本地库执行；部署到 Eazo 后需在有 `DATABASE_URL` 的运行时执行上述迁移命令（或在发布流程里执行），确认 `generation_jobs` 表与 `tracks` 新列存在后再开启 AI 生成。
+
+## 成本控制（只告警，不拦截）
+
+- 开发闸门：`getHappyShrimpConfig` 在 `NODE_ENV=development` 或 `EAZO_LOCAL_PREVIEW_MOCK=1` 时默认抛出 `disabled`（接口返回 503 `provider_disabled`），不会调用百炼；确需在本地真实调用时显式设置 `HAPPYSHRIMP_ALLOW_DEV_CALLS=1`。生产 / 测试 / 裸脚本（未设 `NODE_ENV`）不受影响。建议 dev / staging / prod 使用独立百炼 workspace 或子账号 key，dev key 保持低余额。
+- 轮询退避与可见性暂停：客户端轮询间隔 2s → 4s → 8s → 10s（封顶），`document.hidden` 时停止计时，重新可见立即刷新一次；失败重试仍为 3s（`src/lib/music/poll-schedule.ts`、`studio.tsx`）。
+- 签名 URL 缓存：`GenerationService.getAudioUrl` 经 `SignedUrlCache` 在进程内缓存 5 分钟（短于 15 分钟签名 TTL，到期前 60s 安全余量），同 key 并发请求合并为一次 `getSignedUrl`（`src/lib/music/signed-url-cache.ts`）。
+- 成本告警：`GENERATION_DAILY_BUDGET_CNY`（默认 50，仅作阈值参考，不拦截请求）× `GENERATION_COST_ALERT_RATIO`（默认 0.8）= 日成本提醒线；估算值取 `generation_jobs.cost_estimate` 之和（0.2 元/首，来自 `src/lib/music/happyshrimp.ts` 常量，不是官方账单）。
+  - `daily_cost_threshold`：当日（Asia/Shanghai）累计估算成本达到提醒线，每日去重一次。
+  - `daily_cost_digest`：`GET /api/internal/cost-digest` 每日汇总，`vercel.json` cron `55 15 * * *`（UTC，即上海 23:55），需 `Authorization: Bearer $CRON_SECRET`。
+  - `provider_insufficient_balance`：创建或查询阶段遇到余额不足（`critical`，同上海自然日去重）。
+  - `finalize_retry_spike` / `poll_failure_spike`：单任务连续下载/上传失败达到 `GENERATION_FINALIZE_RETRY_ALERT_THRESHOLD`（默认 3）或连续查询失败达到 `GENERATION_POLL_FAILURE_THRESHOLD`。
+  - 输出：stdout `[cost-alert] <type> {json}`；配置 `COST_ALERT_WEBHOOK_URL` 时额外 POST JSON（5s 超时，失败静默，不影响生成流程）。
+- 尚未实施：全站硬预算拦截、单用户在途并发上限、供应商熔断、create 重试退避与 5xx 重复计费口径确认。
+
+## P0 后端补齐（2026-12-31）
+
+对应设计问答里已确认、但此前未落地的服务端切片（迁移 `0003_ai_generation_workflow.sql` + 服务层/路由/定时任务 + 单测）：
+
+- **原子配额预占**：`POST /api/generations` 先在 `db.transaction` 内用 `pg_advisory_xact_lock(hashtextextended(userId, 0))` 按用户串行化，检查当日配额（Asia/Shanghai，排除 failed/canceled）后插入 `generation_jobs` 预占行（`status=queued`、`provider_task_id NULL`），再发起付费建任务；并发请求不会超过每日上限，`clientRequestId` 重复直接返回已有任务。建任务确定性失败 → 行变 `failed` 释放配额；`provider_unreachable` / `invalid_response` → `uncertain`（计配额）。预占后超 `GENERATION_SUBMIT_STALE_MS`（默认 120s）仍无 `provider_task_id` 的孤儿行由收尾任务置为 `uncertain`（`PROVIDER_SUBMIT_INTERRUPTED`），不自动重建。
+- **后台收尾 sweeper**：`GenerationService.sweepActiveJobs()` 顺序推进 `queued` / `generating` 任务（单批 `GENERATION_SWEEP_BATCH_SIZE`，默认 20；单个任务异常只计入 `errors` 不中断批次）。触发入口：
+  - `GET /api/internal/generation-sweep`（`Authorization: Bearer $CRON_SECRET`，`vercel.json` cron `*/2 * * * *`；若部署方不支持亚日级 cron，把该 schedule 改为每日并依赖下面的请求后兜底）。
+  - 生成相关路由（`POST /api/generations`、`GET /api/generations/[id]`、`GET /api/generations/quota`）成功后通过 Next `after()` 调 `runThrottledGenerationSweep()`：每个服务实例至少间隔 `GENERATION_SWEEP_MIN_INTERVAL_MS`（默认 60s）且不并发，失败不抛出。
+- **应用内完成提醒 + notifyUser 端口**：任务从 `queued`/`generating` 进入终态（`succeeded` / `failed` / `canceled`）时调用 `src/lib/notifications/user-notifier.ts` 的 `notifyUser(userId, payload)`（V1 仅结构化日志 `[user-notify] generation_finished`，调用失败被吞掉不影响生成）。`GET /api/generations/pending`（需登录，`limit` 默认 20、上限 50）返回本人已完成且 `result_acknowledged_at IS NULL` 的任务；`POST /api/generations/ack` `{ jobIds: uuid[] }` 只标记本人已完成行（返回 `acknowledged`），可重复调用。客户端 helper 见 `src/lib/api/generations.ts` 的 `fetchPendingGenerations` / `acknowledgeGenerations`。**Studio 完成提醒 UI**：`src/components/create/pending-generations-banner.tsx` 挂在创作页顶部（`data-el="pending-generations-banner"`），进入创作页和切回前台时拉取 pending，最多列出 3 条（提示词、已生成/未完成、`查看结果` 回填结果或错误面板、`知道了` 批量 ack）；Studio 内轮询到终态（含失败/取消）时也会立即 ack 并从提醒里移除。
+- **分时歌词（落库、透传与播放页滚动）**：成功收尾时用 `src/lib/music/lyrics.ts` 防御式清洗 provider 的 `lyrics` / `timedLyrics`（空/非数组/坏时间行丢弃，按 `startMs` 排序，最多 200 行，文本上限 8000 / 500 字），异常结构降级为 `null` 不让任务失败；`generation_jobs` 保存并在公开任务 JSON（含 pending）返回 `lyrics` / `timedLyrics`；发布 `POST /api/tracks` 时复制到 `tracks.lyrics` / `tracks.timed_lyrics`。**播放页滚动**：`RhythmGame` 在 HUD 下方渲染 `src/components/rhythm/lyrics-ticker.tsx`（`data-el="lyrics-ticker"`），演出中用自己的 rAF 读 `engine.songTime()` 并用 `findActiveLyricIndex`（`src/lib/music/lyrics.ts`，`startMs <= t < endMs`，间奏返回 -1 隐藏）只在行切换时重渲染；正式播放页直接读 `tracks.timed_lyrics`，`/play/preview` 仅带 `generationJobId` 时额外 `fetchGeneration(jobId)` 补拉一次（失败静默，不阻塞演出）。
+- **取链降级**：`/play/[id]` 改由 `src/lib/music/playback.ts` 的 `resolveTrackPlayback()` 解析音频：非 AI 轨原样；AI 轨无 `audioStorageKey`、未配置存储或 `getSignedUrl` 抛错时保留 `audioSource="ai"`（保留 AI 标识）但返回 `audioUrl=null`、`audioFallback=true`（降级原因 `missing_storage_key` / `storage_not_configured` / `signed_url_failed`，后者在服务端 `console.warn` 一条）。`RhythmGame` 收到 `audioFallback` 直接 `loadSynth(bpm, chartSeed)`；未标记但客户端取链（`audioUrl` 缺失或 `fetchGenerationAudioUrl` 失败）或 `loadAudioUrl` 失败时同样回退本地合成，并提示 `play.localFallback`（"AI 音轨暂不可用，已改用本地合成试玩"，开始前浮层同步显示 `data-el="audio-fallback-note"`），不再进入音轨加载失败页。
+- **时长/可解码校验自动重试一次（PRD US-1）**：收尾下载后若格式无法识别（`AUDIO_FORMAT_UNSUPPORTED`）、时长无法确定（`AUDIO_INVALID`）或时长不在 45–60s（`AUDIO_DURATION_OUT_OF_RANGE`），第一次会以同一 job 重新向百炼提交 1 个新任务（`duration_retry_count=1`、`attempt_count += 1`、`cost_estimate += 0.2`、保留被拒音频的 `actual_duration_ms`，不额外扣用户配额），第二次仍不通过才 `failed` 并释放配额；重试建任务遇到 `uncertain` 同样按 `uncertain` 处理。不重试的场景：空文件、超大小限制、下载/上传瞬时失败（继续轮询原音频，不重复付费）。
+- **验证**：`npx tsx --test src/lib/music/generation-service.test.ts src/lib/music/generation-workflow.test.ts src/lib/music/sweep-scheduler.test.ts src/lib/music/lyrics.test.ts src/lib/music/playback.test.ts src/lib/music/audio-duration.test.ts src/lib/music/audio-storage.test.ts src/lib/music/cost-monitor.test.ts src/lib/music/signed-url-cache.test.ts src/lib/music/poll-schedule.test.ts src/lib/music/happyshrimp-dev-gate.test.ts`（62 项全绿，含 `findActiveLyricIndex` 与 `resolveTrackPlayback` 降级分支）；`npx tsc --noEmit`、`npx eslint .`、`npx next build` 通过。`drizzle-kit generate` 产出的 `0003` 迁移未在真实 PostgreSQL 上执行过（本机无 `DATABASE_URL`）；`reserveGenerationJob` 的 SQL 级并发互斥需在有库环境跑一次迁移后复验；Studio 完成提醒横幅与歌词滚动条未在真实登录态窗口走查。

@@ -1,0 +1,16 @@
+{
+  "kind": "create",
+  "startedAt": "2026-12-29T16:34:55.8272769+08:00",
+  "finishedAt": "2026-12-29T16:34:56.8554213+08:00",
+  "httpStatus": 400,
+  "request": {
+    "enable_aigc_watermark": true,
+    "model": "happyshrimp-2.0",
+    "prompt": "生成一段 50 秒的纯音乐，无人声、无歌词。赛博朋克雨夜电子乐，冷冽合成器铺底，稳定 120 BPM 的四拍鼓点；前 15 秒氛围铺陈，15 到 40 秒加入推进感强的贝斯与琶音，40 到 50 秒自然收束。"
+  },
+  "response": {
+    "code": "INSUFFICIENT_BALANCE_FOR_POSTPAY_ORDER",
+    "message": "The available amount of your account is insufficient, please top up and try again.",
+    "request_id": "f4767a8d-63cf-91ce-998f-d2540b702908"
+  }
+}

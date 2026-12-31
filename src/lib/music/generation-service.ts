@@ -1,0 +1,1062 @@
+import { randomUUID } from "node:crypto";
+import type {
+  GenerationJob,
+  GenerationJobStatus,
+  GenerationTimedLyric,
+} from "@/lib/db/schema/generation-jobs";
+import type { generationJobs } from "@/lib/db/schema/generation-jobs";
+import {
+  HAPPYSHRIMP_DEFAULT_DURATION_MAX_MS,
+  HAPPYSHRIMP_DEFAULT_DURATION_MIN_MS,
+  HAPPYSHRIMP_MAX_ATTEMPTS,
+  HAPPYSHRIMP_MODEL,
+  HAPPYSHRIMP_PROMPT_MAX_CHARS,
+  HAPPYSHRIMP_REGION,
+  HappyShrimpError,
+  estimateHappyShrimpCostCny,
+  isDurationWithinRange,
+  mapProviderStatusToJobStatus,
+  type HappyShrimpClient,
+  type HappyShrimpProviderStatus,
+  type HappyShrimpTaskResult,
+} from "./happyshrimp";
+import {
+  DEFAULT_SIGNED_URL_TTL_SEC,
+  storageKeyForGeneration,
+  type AudioStorage,
+} from "./audio-storage";
+import { parseAudioDurationMs, type AudioFormat } from "./audio-duration";
+import { sanitizeLyrics, sanitizeTimedLyrics } from "./lyrics";
+import { SignedUrlCache } from "./signed-url-cache";
+import {
+  createCostAlertNotifier,
+  evaluateDailyCostAlert,
+  shanghaiDateKey,
+  type CostAlertNotifier,
+  type GenerationCostAggregate,
+} from "./cost-monitor";
+import {
+  createUserNotifier,
+  type FinishedGenerationStatus,
+  type UserNotifier,
+} from "@/lib/notifications/user-notifier";
+
+export type NewGenerationJob = typeof generationJobs.$inferInsert;
+
+export type ReserveGenerationOutcome =
+  | { outcome: "reserved"; job: GenerationJob }
+  | { outcome: "reused"; job: GenerationJob }
+  | { outcome: "limit_reached" };
+
+export interface GenerationStore {
+  findById(id: string): Promise<GenerationJob | undefined>;
+  findByClientRequestId(
+    userId: string,
+    clientRequestId: string
+  ): Promise<GenerationJob | undefined>;
+  countQuotaUsage(userId: string, since: Date): Promise<number>;
+  /**
+   * Atomically checks today's quota and inserts the job row that reserves the
+   * quota slot. Must serialize per user (e.g. advisory lock) so concurrent
+   * requests cannot both pass the check; returns `reused` when the
+   * (user, clientRequestId) pair already exists.
+   */
+  reserve(
+    data: NewGenerationJob,
+    quota: { since: Date; dailyLimit: number }
+  ): Promise<ReserveGenerationOutcome>;
+  create(data: NewGenerationJob): Promise<GenerationJob>;
+  update(id: string, patch: Partial<NewGenerationJob>): Promise<GenerationJob | undefined>;
+  /** Active jobs (`queued` / `generating`) the sweeper may advance, oldest first. */
+  listSweepable(limit: number): Promise<GenerationJob[]>;
+  /** Completed (succeeded/failed/canceled) jobs whose result the owner has not acknowledged. */
+  listPendingResults(userId: string, limit: number): Promise<GenerationJob[]>;
+  /** Marks completed jobs acknowledged for their owner; returns rows updated. */
+  acknowledgeResults(userId: string, jobIds: string[], acknowledgedAt: Date): Promise<number>;
+  /** Optional: aggregate jobs created since `since` for daily cost alerting. */
+  costSummarySince?(since: Date): Promise<GenerationCostAggregate>;
+}
+
+export class GenerationServiceError extends Error {
+  readonly code: string;
+  readonly httpStatus: number;
+
+  constructor(code: string, httpStatus: number, message: string) {
+    super(message);
+    this.name = "GenerationServiceError";
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}
+
+export interface GenerationRuntimeConfig {
+  dailyLimit: number;
+  softTimeoutMs: number;
+  absoluteTimeoutMs: number;
+  pollFailureThreshold: number;
+  pollMinIntervalMs: number;
+  downloadMaxBytes: number;
+  /** Alert-only daily cost reference (CNY); never blocks requests. */
+  dailyBudgetCny: number;
+  costAlertRatio: number;
+  finalizeRetryAlertThreshold: number;
+  /** A reserved job still without a provider task id after this delay becomes uncertain. */
+  submitStaleMs: number;
+  /** Maximum active jobs advanced by one sweeper run. */
+  sweepBatchSize: number;
+  /** Minimum gap between two post-request sweeps on one server instance. */
+  sweepMinIntervalMs: number;
+}
+
+function readPositiveInt(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number
+): number {
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(parsed)));
+}
+
+function readPositiveFloat(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number
+): number {
+  if ((raw ?? "").trim() === "") return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+export function getGenerationRuntimeConfig(
+  env: Record<string, string | undefined> = process.env
+): GenerationRuntimeConfig {
+  return {
+    dailyLimit: readPositiveInt(env.GENERATION_DAILY_LIMIT, 3, 1, 100),
+    softTimeoutMs: readPositiveInt(env.GENERATION_SOFT_TIMEOUT_MS, 120_000, 1_000, 3_600_000),
+    absoluteTimeoutMs: readPositiveInt(
+      env.GENERATION_ABSOLUTE_TIMEOUT_MS,
+      600_000,
+      5_000,
+      86_400_000
+    ),
+    pollFailureThreshold: readPositiveInt(env.GENERATION_POLL_FAILURE_THRESHOLD, 3, 1, 20),
+    pollMinIntervalMs: readPositiveInt(env.GENERATION_POLL_MIN_INTERVAL_MS, 1_500, 0, 60_000),
+    downloadMaxBytes: readPositiveInt(
+      env.GENERATION_AUDIO_MAX_BYTES,
+      20 * 1024 * 1024,
+      100_000,
+      100 * 1024 * 1024
+    ),
+    dailyBudgetCny: readPositiveFloat(env.GENERATION_DAILY_BUDGET_CNY, 50, 0.01, 1_000_000),
+    costAlertRatio: readPositiveFloat(env.GENERATION_COST_ALERT_RATIO, 0.8, 0.05, 1),
+    finalizeRetryAlertThreshold: readPositiveInt(
+      env.GENERATION_FINALIZE_RETRY_ALERT_THRESHOLD,
+      3,
+      1,
+      100
+    ),
+    submitStaleMs: readPositiveInt(env.GENERATION_SUBMIT_STALE_MS, 120_000, 1_000, 3_600_000),
+    sweepBatchSize: readPositiveInt(env.GENERATION_SWEEP_BATCH_SIZE, 20, 1, 100),
+    sweepMinIntervalMs: readPositiveInt(
+      env.GENERATION_SWEEP_MIN_INTERVAL_MS,
+      60_000,
+      1_000,
+      3_600_000
+    ),
+  };
+}
+
+/** Start of the current calendar day in Asia/Shanghai (UTC+8, no DST). */
+export function startOfShanghaiDay(nowMs: number): Date {
+  const shifted = new Date(nowMs + 8 * 3_600_000);
+  const start = Date.UTC(
+    shifted.getUTCFullYear(),
+    shifted.getUTCMonth(),
+    shifted.getUTCDate()
+  );
+  return new Date(start - 8 * 3_600_000);
+}
+
+function truncate(value: string | null | undefined, max: number): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
+}
+
+function normalizeTaskFailureCode(code?: string, message?: string): string {
+  const combined = `${code ?? ""} ${message ?? ""}`;
+  if (/INSUFFICIENT_BALANCE|Arrearage|Balance/i.test(combined)) return "insufficient_balance";
+  if (/Throttling|rate.?limit/i.test(combined)) return "rate_limited";
+  if (/InvalidApiKey|Unauthorized/i.test(combined)) return "invalid_api_key";
+  return "provider_failed";
+}
+
+function isUncertainCreateError(error: HappyShrimpError): boolean {
+  return error.code === "provider_unreachable" || error.code === "invalid_response";
+}
+
+function isRetryableCreateError(error: HappyShrimpError): boolean {
+  return (
+    error.retryable &&
+    (error.code === "rate_limited" || error.code === "provider_unavailable")
+  );
+}
+
+const ACTIVE_JOB_STATUSES: ReadonlySet<string> = new Set(["queued", "generating"]);
+const TERMINAL_JOB_STATUSES: ReadonlySet<string> = new Set([
+  "succeeded",
+  "failed",
+  "canceled",
+]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface PublicGenerationJob {
+  id: string;
+  status: GenerationJobStatus;
+  prompt: string;
+  makeInstrumental: boolean;
+  aigcWatermarkEnabled: boolean;
+  requestedDurationMinMs: number;
+  requestedDurationMaxMs: number;
+  actualDurationMs: number | null;
+  attemptCount: number;
+  errorCode: string | null;
+  errorMessage: string | null;
+  lyrics: string | null;
+  timedLyrics: GenerationTimedLyric[] | null;
+  elapsedMs: number;
+  softTimeoutReached: boolean;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface GenerationQuota {
+  limit: number;
+  used: number;
+  remaining: number;
+}
+
+export interface SweepSummary {
+  scanned: number;
+  succeeded: number;
+  failed: number;
+  canceled: number;
+  uncertain: number;
+  active: number;
+  errors: number;
+}
+
+export interface GenerationDeps {
+  store: GenerationStore;
+  /** Null for read-only paths (pending results / acknowledge) that never call the provider. */
+  client: HappyShrimpClient | null;
+  storage: AudioStorage | null;
+  now?: () => number;
+  fetchAudio?: typeof fetch;
+  config?: Partial<GenerationRuntimeConfig>;
+  alertNotifier?: CostAlertNotifier;
+  userNotifier?: UserNotifier;
+  signedUrlCache?: SignedUrlCache;
+}
+
+type SubmitCreateTaskResult =
+  | { ok: true; taskId: string; status: HappyShrimpProviderStatus; attempts: number }
+  | { ok: false; error: HappyShrimpError; attempts: number };
+
+interface InvalidAudioCheck {
+  code: string;
+  message: string;
+  actualDurationMs: number | null;
+}
+
+export class GenerationService {
+  private readonly store: GenerationStore;
+  private readonly client: HappyShrimpClient | null;
+  private readonly storage: AudioStorage | null;
+  private readonly now: () => number;
+  private readonly fetchAudio: typeof fetch;
+  private readonly config: GenerationRuntimeConfig;
+  private readonly alertNotifier: CostAlertNotifier;
+  private readonly userNotifier: UserNotifier;
+  private readonly signedUrlCache: SignedUrlCache;
+
+  constructor(deps: GenerationDeps) {
+    this.store = deps.store;
+    this.client = deps.client;
+    this.storage = deps.storage;
+    this.now = deps.now ?? (() => Date.now());
+    this.fetchAudio = deps.fetchAudio ?? fetch;
+    this.config = { ...getGenerationRuntimeConfig(process.env), ...deps.config };
+    this.alertNotifier = deps.alertNotifier ?? createCostAlertNotifier();
+    this.userNotifier = deps.userNotifier ?? createUserNotifier();
+    this.signedUrlCache = deps.signedUrlCache ?? new SignedUrlCache({ now: this.now });
+  }
+
+  async getQuota(userId: string): Promise<GenerationQuota> {
+    const used = await this.store.countQuotaUsage(userId, startOfShanghaiDay(this.now()));
+    return {
+      limit: this.config.dailyLimit,
+      used,
+      remaining: Math.max(0, this.config.dailyLimit - used),
+    };
+  }
+
+  async createJob(input: {
+    userId: string;
+    prompt: string;
+    makeInstrumental: boolean;
+    clientRequestId?: string | null;
+  }): Promise<{ job: GenerationJob; reused: boolean }> {
+    const prompt = input.prompt.trim();
+    if (!prompt) {
+      throw new GenerationServiceError("invalid_prompt", 400, "Prompt is required");
+    }
+    if (prompt.length > HAPPYSHRIMP_PROMPT_MAX_CHARS) {
+      throw new GenerationServiceError(
+        "prompt_too_long",
+        400,
+        `Prompt must be at most ${HAPPYSHRIMP_PROMPT_MAX_CHARS} characters`
+      );
+    }
+    const rawRequestId = input.clientRequestId?.trim() ?? "";
+    if (rawRequestId.length > 128) {
+      throw new GenerationServiceError(
+        "invalid_client_request_id",
+        400,
+        "clientRequestId must be at most 128 characters"
+      );
+    }
+    if (!this.storage) {
+      throw new GenerationServiceError(
+        "storage_not_configured",
+        503,
+        "Private audio storage is not configured"
+      );
+    }
+    this.requireClient();
+    const clientRequestId = rawRequestId || `srv-${randomUUID()}`;
+
+    const nowMs = this.now();
+    const nowDate = new Date(nowMs);
+    // Atomic quota reservation: the job row exists (and counts toward today's
+    // quota) before any paid provider call, so concurrent requests cannot
+    // over-issue provider tasks.
+    const reserved = await this.store.reserve(
+      {
+        userId: input.userId,
+        clientRequestId,
+        status: "queued",
+        provider: "happyshrimp",
+        model: HAPPYSHRIMP_MODEL,
+        providerRegion: HAPPYSHRIMP_REGION,
+        providerTaskId: null,
+        providerStatus: null,
+        prompt,
+        makeInstrumental: input.makeInstrumental,
+        aigcWatermarkEnabled: true,
+        requestedDurationMinMs: HAPPYSHRIMP_DEFAULT_DURATION_MIN_MS,
+        requestedDurationMaxMs: HAPPYSHRIMP_DEFAULT_DURATION_MAX_MS,
+        attemptCount: 0,
+        costEstimate: 0,
+        consecutivePollFailures: 0,
+        durationRetryCount: 0,
+        createdAt: nowDate,
+        updatedAt: nowDate,
+        completedAt: null,
+      },
+      { since: startOfShanghaiDay(nowMs), dailyLimit: this.config.dailyLimit }
+    );
+    if (reserved.outcome === "reused") return { job: reserved.job, reused: true };
+    if (reserved.outcome === "limit_reached") {
+      throw new GenerationServiceError(
+        "daily_limit_reached",
+        429,
+        "Daily generation limit reached"
+      );
+    }
+    const job = reserved.job;
+
+    const submitted = await this.submitCreateTask(prompt, input.makeInstrumental);
+    if (submitted.ok) {
+      const providerStatus = submitted.status;
+      const mapped = mapProviderStatusToJobStatus(providerStatus);
+      // `succeeded` is only persisted after audio is downloaded, validated and stored.
+      const status: GenerationJobStatus = mapped === "succeeded" ? "generating" : mapped;
+      const updated = await this.updateJob(
+        job,
+        {
+          status,
+          providerTaskId: submitted.taskId,
+          providerStatus,
+          attemptCount: submitted.attempts,
+          costEstimate: estimateHappyShrimpCostCny(0),
+          completedAt: status === "failed" || status === "canceled" ? nowDate : null,
+        },
+        { notify: false }
+      );
+      void this.maybeNotifyDailyCostThreshold(nowMs);
+      return { job: updated, reused: false };
+    }
+
+    const error = submitted.error;
+    const uncertain = isUncertainCreateError(error);
+    const status: GenerationJobStatus = uncertain ? "uncertain" : "failed";
+    const failedJob = await this.updateJob(
+      job,
+      {
+        status,
+        providerStatus: uncertain ? "UNKNOWN" : "FAILED",
+        attemptCount: submitted.attempts,
+        errorCode: uncertain ? "PROVIDER_CREATE_UNCERTAIN" : error.code,
+        errorMessage: truncate(error.message, 1000),
+        completedAt: uncertain ? null : nowDate,
+      },
+      { notify: false }
+    );
+    if (error.code === "insufficient_balance") {
+      this.notifyInsufficientBalanceOnce(input.userId, "create", failedJob.id, error.message);
+    }
+    return { job: failedJob, reused: false };
+  }
+
+  private requireClient(): HappyShrimpClient {
+    if (!this.client) {
+      throw new GenerationServiceError(
+        "provider_not_configured",
+        503,
+        "AI generation provider is not configured"
+      );
+    }
+    return this.client;
+  }
+
+  private async submitCreateTask(
+    prompt: string,
+    makeInstrumental: boolean
+  ): Promise<SubmitCreateTaskResult> {
+    const client = this.requireClient();
+    let attempts = 0;
+    let lastError: unknown = null;
+    while (attempts < HAPPYSHRIMP_MAX_ATTEMPTS) {
+      attempts += 1;
+      try {
+        const result = await client.createTask({
+          prompt,
+          makeInstrumental,
+          enableAigcWatermark: true,
+        });
+        return { ok: true, taskId: result.taskId, status: result.status, attempts };
+      } catch (error) {
+        lastError = error;
+        if (
+          attempts < HAPPYSHRIMP_MAX_ATTEMPTS &&
+          error instanceof HappyShrimpError &&
+          isRetryableCreateError(error)
+        ) {
+          continue;
+        }
+        break;
+      }
+    }
+    const error =
+      lastError instanceof HappyShrimpError
+        ? lastError
+        : new HappyShrimpError({
+            code: "provider_error",
+            message: lastError instanceof Error ? lastError.message : "Generation failed",
+          });
+    return { ok: false, error, attempts };
+  }
+
+  async getJob(
+    userId: string,
+    jobId: string,
+    options: { resume?: boolean } = {}
+  ): Promise<GenerationJob> {
+    const job = await this.store.findById(jobId);
+    if (!job || job.userId !== userId) {
+      throw new GenerationServiceError("not_found", 404, "Generation job not found");
+    }
+    if (job.status === "uncertain" && options.resume && job.providerTaskId) {
+      const resumed = await this.store.update(job.id, {
+        status: "generating",
+        errorCode: null,
+        errorMessage: null,
+      });
+      return this.syncJob(resumed ?? { ...job, status: "generating", errorCode: null, errorMessage: null });
+    }
+    return this.syncJob(job);
+  }
+
+  async getAudioUrl(
+    userId: string,
+    jobId: string
+  ): Promise<{ url: string; expiresInSec: number }> {
+    const job = await this.store.findById(jobId);
+    if (!job || job.userId !== userId) {
+      throw new GenerationServiceError("not_found", 404, "Generation job not found");
+    }
+    if (job.status !== "succeeded" || !job.audioStorageKey) {
+      throw new GenerationServiceError("audio_not_ready", 409, "Generated audio is not ready");
+    }
+    if (!this.storage) {
+      throw new GenerationServiceError(
+        "storage_not_configured",
+        503,
+        "Private audio storage is not configured"
+      );
+    }
+    const storage = this.storage;
+    const storageKey = job.audioStorageKey;
+    const expiresInSec = DEFAULT_SIGNED_URL_TTL_SEC;
+    const signed = await this.signedUrlCache.getOrCreate(storageKey, expiresInSec, () =>
+      storage.getSignedUrl(storageKey, expiresInSec)
+    );
+    return { url: signed.url, expiresInSec: signed.expiresInSec };
+  }
+
+  /**
+   * Advances active jobs without a client request (cron / post-request sweep).
+   * Jobs run sequentially so a sweep never bursts the provider's concurrency
+   * limit; one failing job does not stop the rest of the batch.
+   */
+  async sweepActiveJobs(options: { limit?: number } = {}): Promise<SweepSummary> {
+    const requested = options.limit ?? this.config.sweepBatchSize;
+    const limit = Math.min(100, Math.max(1, Math.round(requested)));
+    const jobs = await this.store.listSweepable(limit);
+    const summary: SweepSummary = {
+      scanned: jobs.length,
+      succeeded: 0,
+      failed: 0,
+      canceled: 0,
+      uncertain: 0,
+      active: 0,
+      errors: 0,
+    };
+    for (const job of jobs) {
+      try {
+        const updated = await this.syncJob(job);
+        switch (updated.status) {
+          case "succeeded":
+            summary.succeeded += 1;
+            break;
+          case "failed":
+            summary.failed += 1;
+            break;
+          case "canceled":
+            summary.canceled += 1;
+            break;
+          case "uncertain":
+            summary.uncertain += 1;
+            break;
+          default:
+            summary.active += 1;
+        }
+      } catch (error) {
+        summary.errors += 1;
+        console.error("[generation-sweep] job sync failed", job.id, error);
+      }
+    }
+    return summary;
+  }
+
+  async listPendingResults(
+    userId: string,
+    options: { limit?: number } = {}
+  ): Promise<GenerationJob[]> {
+    const limit = Math.min(50, Math.max(1, Math.round(options.limit ?? 20)));
+    return this.store.listPendingResults(userId, limit);
+  }
+
+  async acknowledgeResults(
+    userId: string,
+    jobIds: string[]
+  ): Promise<{ acknowledged: number }> {
+    const unique = [...new Set(jobIds.map((id) => id.trim()))]
+      .filter((id) => UUID_RE.test(id))
+      .slice(0, 50);
+    if (unique.length === 0) return { acknowledged: 0 };
+    const acknowledged = await this.store.acknowledgeResults(
+      userId,
+      unique,
+      new Date(this.now())
+    );
+    return { acknowledged };
+  }
+
+  private async syncJob(job: GenerationJob): Promise<GenerationJob> {
+    if (!ACTIVE_JOB_STATUSES.has(job.status)) {
+      return job;
+    }
+
+    const nowMs = this.now();
+    const nowDate = new Date(nowMs);
+    if (nowMs - job.createdAt.getTime() >= this.config.absoluteTimeoutMs) {
+      return this.updateJob(job, {
+        status: "failed",
+        errorCode: "WAIT_TIMEOUT",
+        errorMessage: "Generation exceeded the absolute wait limit",
+        completedAt: nowDate,
+        lastPolledAt: nowDate,
+      });
+    }
+
+    if (!job.providerTaskId) {
+      // Reserved quota slot whose submission never recorded a provider task
+      // (e.g. process crash mid-request). Treat as uncertain so quota stays
+      // consumed and no automatic replacement task is created.
+      if (nowMs - job.createdAt.getTime() >= this.config.submitStaleMs) {
+        return this.updateJob(job, {
+          status: "uncertain",
+          providerStatus: "UNKNOWN",
+          errorCode: "PROVIDER_SUBMIT_INTERRUPTED",
+          errorMessage: "Generation submission did not record a provider task id",
+          lastPolledAt: nowDate,
+        });
+      }
+      return job;
+    }
+    if (
+      job.lastPolledAt &&
+      nowMs - job.lastPolledAt.getTime() < this.config.pollMinIntervalMs
+    ) {
+      return job;
+    }
+
+    let result: HappyShrimpTaskResult;
+    try {
+      result = await this.requireClient().getTask(job.providerTaskId);
+    } catch (error) {
+      if (error instanceof GenerationServiceError) throw error;
+      const failures = job.consecutivePollFailures + 1;
+      const message =
+        error instanceof Error ? truncate(error.message, 1000) : "Provider query failed";
+      if (failures >= this.config.pollFailureThreshold) {
+        if (failures === this.config.pollFailureThreshold) {
+          void this.alertNotifier
+            .notify({
+              type: "poll_failure_spike",
+              severity: "warning",
+              message: `Generation job ${job.id} reached ${failures} consecutive provider query failures and became uncertain`,
+              data: {
+                jobId: job.id,
+                consecutiveFailures: failures,
+                providerTaskId: job.providerTaskId,
+                errorCode: "PROVIDER_QUERY_FAILED",
+              },
+            })
+            .catch(() => {});
+        }
+        return this.updateJob(job, {
+          status: "uncertain",
+          providerStatus: "UNKNOWN",
+          consecutivePollFailures: failures,
+          errorCode: "PROVIDER_QUERY_FAILED",
+          errorMessage: message,
+          lastPolledAt: nowDate,
+        });
+      }
+      return this.updateJob(job, {
+        consecutivePollFailures: failures,
+        lastPolledAt: nowDate,
+      });
+    }
+
+    switch (result.status) {
+      case "PENDING":
+      case "RUNNING": {
+        return this.updateJob(job, {
+          status: mapProviderStatusToJobStatus(result.status),
+          providerStatus: result.status,
+          consecutivePollFailures: 0,
+          lastPolledAt: nowDate,
+        });
+      }
+      case "FAILED":
+      case "CANCELED": {
+        const message = truncate(
+          [result.code, result.message].filter(Boolean).join(": "),
+          1000
+        );
+        const errorCode =
+          result.status === "CANCELED"
+            ? "provider_canceled"
+            : normalizeTaskFailureCode(result.code, result.message);
+        if (errorCode === "insufficient_balance") {
+          this.notifyInsufficientBalanceOnce(job.userId, "poll", job.id, message ?? "");
+        }
+        return this.updateJob(job, {
+          status: result.status === "CANCELED" ? "canceled" : "failed",
+          providerStatus: result.status,
+          consecutivePollFailures: 0,
+          errorCode,
+          errorMessage: message,
+          lastPolledAt: nowDate,
+          completedAt: nowDate,
+        });
+      }
+      case "UNKNOWN": {
+        return this.updateJob(job, {
+          status: "uncertain",
+          providerStatus: "UNKNOWN",
+          consecutivePollFailures: 0,
+          errorCode: "PROVIDER_STATUS_UNKNOWN",
+          errorMessage: truncate(result.message, 1000),
+          lastPolledAt: nowDate,
+        });
+      }
+      case "SUCCEEDED":
+        return this.finalizeSucceeded(job, result, nowDate);
+    }
+  }
+
+  private async finalizeSucceeded(
+    job: GenerationJob,
+    result: HappyShrimpTaskResult,
+    nowDate: Date
+  ): Promise<GenerationJob> {
+    if (!result.audioUrl) {
+      return this.updateJob(job, {
+        status: "failed",
+        providerStatus: "SUCCEEDED",
+        errorCode: "AUDIO_MISSING",
+        errorMessage: "Provider reported success without an audio URL",
+        lastPolledAt: nowDate,
+        completedAt: nowDate,
+      });
+    }
+
+    let bytes: Uint8Array;
+    try {
+      const response = await this.fetchAudio(result.audioUrl, {
+        method: "GET",
+        cache: "no-store",
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!response.ok) {
+        return this.recordTransientAudioFailure(
+          job,
+          "AUDIO_DOWNLOAD_FAILED",
+          `Audio download returned HTTP ${response.status}`,
+          nowDate
+        );
+      }
+      const contentLength = Number(response.headers.get("content-length") ?? "");
+      if (Number.isFinite(contentLength) && contentLength > this.config.downloadMaxBytes) {
+        return this.updateJob(job, {
+          status: "failed",
+          providerStatus: "SUCCEEDED",
+          errorCode: "AUDIO_TOO_LARGE",
+          errorMessage: "Generated audio exceeds the size limit",
+          lastPolledAt: nowDate,
+          completedAt: nowDate,
+        });
+      }
+      const buffer = await response.arrayBuffer();
+      bytes = new Uint8Array(buffer);
+    } catch (error) {
+      return this.recordTransientAudioFailure(
+        job,
+        "AUDIO_DOWNLOAD_FAILED",
+        error instanceof Error ? error.message : "Audio download failed",
+        nowDate
+      );
+    }
+
+    if (bytes.length === 0 || bytes.length > this.config.downloadMaxBytes) {
+      return this.updateJob(job, {
+        status: "failed",
+        providerStatus: "SUCCEEDED",
+        errorCode: bytes.length === 0 ? "AUDIO_INVALID" : "AUDIO_TOO_LARGE",
+        errorMessage: "Generated audio size is invalid",
+        lastPolledAt: nowDate,
+        completedAt: nowDate,
+      });
+    }
+
+    const parsed = parseAudioDurationMs(bytes, result.audioUrl);
+    const providerDurationMs =
+      typeof result.durationSeconds === "number" && Number.isFinite(result.durationSeconds)
+        ? Math.round(result.durationSeconds * 1000)
+        : null;
+    const durationMs = parsed.durationMs ?? providerDurationMs;
+    const format: AudioFormat =
+      parsed.format ?? (result.audioUrl.toLowerCase().includes(".wav") ? "wav" : "mp3");
+
+    if (!parsed.format) {
+      return this.handleInvalidAudio(job, nowDate, {
+        code: "AUDIO_FORMAT_UNSUPPORTED",
+        message: "Generated audio format could not be identified",
+        actualDurationMs: null,
+      });
+    }
+    if (durationMs === null || durationMs <= 0) {
+      return this.handleInvalidAudio(job, nowDate, {
+        code: "AUDIO_INVALID",
+        message: "Generated audio duration could not be determined",
+        actualDurationMs: null,
+      });
+    }
+    if (
+      !isDurationWithinRange(
+        durationMs,
+        job.requestedDurationMinMs,
+        job.requestedDurationMaxMs
+      )
+    ) {
+      return this.handleInvalidAudio(job, nowDate, {
+        code: "AUDIO_DURATION_OUT_OF_RANGE",
+        message: `Audio duration ${durationMs}ms is outside the accepted range`,
+        actualDurationMs: durationMs,
+      });
+    }
+
+    const storage = this.storage;
+    if (!storage) {
+      return this.recordTransientAudioFailure(
+        job,
+        "AUDIO_STORAGE_FAILED",
+        "Private audio storage is not configured",
+        nowDate
+      );
+    }
+    const storageKey = storageKeyForGeneration(job.id, format);
+    try {
+      await storage.putObject(
+        storageKey,
+        bytes,
+        format === "wav" ? "audio/wav" : "audio/mpeg"
+      );
+    } catch (error) {
+      return this.recordTransientAudioFailure(
+        job,
+        "AUDIO_STORAGE_FAILED",
+        error instanceof Error ? error.message : "Audio storage upload failed",
+        nowDate
+      );
+    }
+
+    return this.updateJob(job, {
+      status: "succeeded",
+      providerStatus: "SUCCEEDED",
+      audioStorageKey: storageKey,
+      audioFormat: format,
+      audioSizeBytes: bytes.length,
+      actualDurationMs: durationMs,
+      lyrics: sanitizeLyrics(result.lyrics),
+      timedLyrics: sanitizeTimedLyrics(result.timedLyrics),
+      consecutivePollFailures: 0,
+      errorCode: null,
+      errorMessage: null,
+      lastPolledAt: nowDate,
+      completedAt: nowDate,
+    });
+  }
+
+  /**
+   * PRD US-1: when the generated audio fails validation (unidentifiable
+   * format, unknown duration, or outside 45-60s), automatically submit ONE
+   * replacement provider task within the same job before falling back to
+   * `failed`. The failed validation attempt's `actualDurationMs` is kept for
+   * diagnostics; the replacement task's extra cost is added to costEstimate.
+   */
+  private async handleInvalidAudio(
+    job: GenerationJob,
+    nowDate: Date,
+    failure: InvalidAudioCheck
+  ): Promise<GenerationJob> {
+    const nextRetryCount = job.durationRetryCount + 1;
+    if (job.durationRetryCount >= 1) {
+      return this.updateJob(job, {
+        status: "failed",
+        providerStatus: "SUCCEEDED",
+        actualDurationMs: failure.actualDurationMs,
+        errorCode: failure.code,
+        errorMessage: failure.message,
+        lastPolledAt: nowDate,
+        completedAt: nowDate,
+      });
+    }
+
+    const submitted = await this.submitCreateTask(job.prompt, job.makeInstrumental);
+    if (submitted.ok) {
+      const mapped = mapProviderStatusToJobStatus(submitted.status);
+      const status: GenerationJobStatus = mapped === "succeeded" ? "generating" : mapped;
+      const terminal = status === "failed" || status === "canceled";
+      const updated = await this.updateJob(job, {
+        status,
+        providerStatus: submitted.status,
+        providerTaskId: submitted.taskId,
+        attemptCount: job.attemptCount + submitted.attempts,
+        durationRetryCount: nextRetryCount,
+        actualDurationMs: failure.actualDurationMs,
+        costEstimate: (job.costEstimate ?? 0) + estimateHappyShrimpCostCny(0),
+        errorCode: status === "failed" ? "provider_failed" : status === "canceled" ? "provider_canceled" : null,
+        errorMessage: null,
+        consecutivePollFailures: 0,
+        lastPolledAt: nowDate,
+        completedAt: terminal ? nowDate : null,
+      });
+      // The replacement task is another paid submission; include it in daily cost alerting.
+      void this.maybeNotifyDailyCostThreshold(nowDate.getTime());
+      return updated;
+    }
+
+    const error = submitted.error;
+    const uncertain = isUncertainCreateError(error);
+    if (error.code === "insufficient_balance") {
+      this.notifyInsufficientBalanceOnce(job.userId, "poll", job.id, error.message);
+    }
+    return this.updateJob(job, {
+      status: uncertain ? "uncertain" : "failed",
+      providerStatus: uncertain ? "UNKNOWN" : "FAILED",
+      attemptCount: job.attemptCount + submitted.attempts,
+      durationRetryCount: nextRetryCount,
+      actualDurationMs: failure.actualDurationMs,
+      errorCode: uncertain ? "PROVIDER_CREATE_UNCERTAIN" : error.code,
+      errorMessage: truncate(error.message, 1000),
+      lastPolledAt: nowDate,
+      completedAt: uncertain ? null : nowDate,
+    });
+  }
+
+  private async recordTransientAudioFailure(
+    job: GenerationJob,
+    code: string,
+    message: string,
+    nowDate: Date
+  ): Promise<GenerationJob> {
+    const failures = job.consecutivePollFailures + 1;
+    const updated = await this.updateJob(job, {
+      // Provider already succeeded; keep polling so a transient download/storage
+      // failure can recover without creating a second paid task.
+      status: "generating",
+      providerStatus: "SUCCEEDED",
+      consecutivePollFailures: failures,
+      errorCode: code,
+      errorMessage: truncate(message, 1000),
+      lastPolledAt: nowDate,
+    });
+    if (failures === this.config.finalizeRetryAlertThreshold) {
+      void this.alertNotifier
+        .notify({
+          type: "finalize_retry_spike",
+          severity: "warning",
+          message: `Generation job ${job.id} failed to finalize ${failures} times in a row (${code}); the paid audio is still not stored`,
+          data: {
+            jobId: job.id,
+            errorCode: code,
+            consecutiveFailures: failures,
+            costEstimateCny: job.costEstimate,
+            currency: "CNY",
+          },
+        })
+        .catch(() => {});
+    }
+    return updated;
+  }
+
+  /**
+   * Updates a job and, when an active job reaches a terminal status, fires the
+   * best-effort per-user notification port exactly on that transition.
+   */
+  private async updateJob(
+    job: GenerationJob,
+    patch: Partial<NewGenerationJob>,
+    options: { notify?: boolean } = {}
+  ): Promise<GenerationJob> {
+    const updated = await this.store.update(job.id, patch);
+    const next = updated ?? job;
+    if (options.notify !== false) {
+      if (ACTIVE_JOB_STATUSES.has(job.status) && TERMINAL_JOB_STATUSES.has(next.status)) {
+        this.notifyGenerationFinished(next);
+      }
+    }
+    return next;
+  }
+
+  private notifyGenerationFinished(job: GenerationJob): void {
+    if (!TERMINAL_JOB_STATUSES.has(job.status)) return;
+    const status = job.status as FinishedGenerationStatus;
+    void this.userNotifier
+      .notifyUser(job.userId, {
+        type: "generation_finished",
+        jobId: job.id,
+        status,
+        errorCode: job.errorCode,
+      })
+      .catch(() => {});
+  }
+
+  private notifyInsufficientBalanceOnce(
+    userId: string,
+    stage: "create" | "poll",
+    jobId: string,
+    message: string
+  ): void {
+    const data: Record<string, unknown> = {
+      stage,
+      jobId,
+      userId,
+      providerCode: "insufficient_balance",
+      detail: truncate(message, 240),
+    };
+    void this.alertNotifier
+      .notifyOnce(`provider_insufficient_balance:${shanghaiDateKey(this.now())}`, {
+        type: "provider_insufficient_balance",
+        severity: "critical",
+        message: `HappyShrimp rejected a request for insufficient balance (${stage}); top up the Bailian account or disable generation`,
+        data,
+      })
+      .catch(() => {});
+  }
+
+  /** Alert-only daily cost check; never throws into the generation flow. */
+  private async maybeNotifyDailyCostThreshold(nowMs: number): Promise<void> {
+    const summarize = this.store.costSummarySince;
+    if (!summarize) return;
+    try {
+      const dayStart = startOfShanghaiDay(nowMs);
+      const aggregate = await summarize.call(this.store, dayStart);
+      const alert = evaluateDailyCostAlert(aggregate, {
+        dailyBudgetCny: this.config.dailyBudgetCny,
+        alertRatio: this.config.costAlertRatio,
+      });
+      if (!alert) return;
+      await this.alertNotifier.notifyOnce(`daily_cost_threshold:${shanghaiDateKey(nowMs)}`, alert);
+    } catch {
+      // Cost alerting is best-effort and must never break job creation.
+    }
+  }
+
+  toPublicJob(job: GenerationJob, nowMs = this.now()): PublicGenerationJob {
+    const elapsedMs = Math.max(0, nowMs - job.createdAt.getTime());
+    const active = job.status === "queued" || job.status === "generating";
+    return {
+      id: job.id,
+      status: job.status as GenerationJobStatus,
+      prompt: job.prompt,
+      makeInstrumental: job.makeInstrumental,
+      aigcWatermarkEnabled: job.aigcWatermarkEnabled,
+      requestedDurationMinMs: job.requestedDurationMinMs,
+      requestedDurationMaxMs: job.requestedDurationMaxMs,
+      actualDurationMs: job.actualDurationMs,
+      attemptCount: job.attemptCount,
+      errorCode: job.errorCode,
+      errorMessage: truncate(job.errorMessage, 240),
+      lyrics: job.lyrics ?? null,
+      timedLyrics: job.timedLyrics ?? null,
+      elapsedMs,
+      softTimeoutReached: active && elapsedMs >= this.config.softTimeoutMs,
+      createdAt: job.createdAt.toISOString(),
+      updatedAt: job.updatedAt.toISOString(),
+      completedAt: job.completedAt?.toISOString() ?? null,
+    };
+  }
+}

@@ -232,6 +232,18 @@ export class RhythmAudio {
     this.buffer = buffer;
   }
 
+  /** Fetch and decode a remote (short-lived signed) audio URL. */
+  async loadAudioUrl(url: string): Promise<void> {
+    this.stop();
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error(`audio_load_failed:${response.status}`);
+    }
+    const encoded = await response.arrayBuffer();
+    const ctx = this.ensureCtx();
+    this.buffer = await ctx.decodeAudioData(encoded.slice(0));
+  }
+
   play(): void {
     if (!this.buffer) return;
     const ctx = this.ensureCtx();

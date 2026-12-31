@@ -1,7 +1,14 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
-import { createTrack, listTracks } from "@/lib/db/queries";
+import {
+  createTrack,
+  findTrackByGenerationJobId,
+  getGenerationJobById,
+  listTracks,
+  stripTrackSecrets,
+} from "@/lib/db/queries";
 import { isValidTemplateId, DEFAULT_TEMPLATE_ID } from "@/lib/game/templates";
+import type { GenerationTimedLyric } from "@/lib/db/schema/generation-jobs";
 import { z } from "zod";
 
 const createTrackSchema = z.object({
@@ -21,7 +28,18 @@ const createTrackSchema = z.object({
     .max(32)
     .refine(isValidTemplateId, "invalid_template")
     .default(DEFAULT_TEMPLATE_ID),
+  audioDurationMs: z.number().int().min(10_000).max(600_000).optional(),
+  generationJobId: z.string().uuid().optional(),
 });
+
+function withTruthfulSourceTag(tags: string[], source: "ai" | "local_synth" | "imported"): string[] {
+  const cleaned = tags.filter(
+    (tag) => tag !== "AI 生成" && tag !== "本地合成" && tag !== "AI 生成（本地）"
+  );
+  if (source === "ai") return ["AI 生成", ...cleaned].slice(0, 6);
+  if (source === "local_synth") return ["本地合成", ...cleaned].slice(0, 6);
+  return cleaned;
+}
 
 /** GET /api/tracks — public community feed (optional auth annotates likes). */
 export async function GET(request: NextRequest) {
@@ -32,7 +50,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const rows = await listTracks({ viewerId, limit: Number.isFinite(limit) ? limit : 50 });
-    return NextResponse.json({ ok: true, tracks: rows });
+    return NextResponse.json({ ok: true, tracks: rows.map(stripTrackSecrets) });
   } catch (err) {
     console.error("[tracks] list failed", err);
     return NextResponse.json({ ok: false, error: "feed_unavailable" }, { status: 500 });
@@ -60,19 +78,111 @@ export async function POST(request: NextRequest) {
   }
 
   const data = parsed.data;
-  const track = await createTrack({
-    userId: auth.user.id,
-    title: data.title,
-    artist: data.artist || auth.user.name || "匿名霓虹",
-    bpm: data.bpm,
-    difficulty: data.difficulty,
-    tags: data.tags,
-    prompt: data.prompt ?? null,
-    sourceType: data.sourceType,
-    coverSeed: data.coverSeed,
-    chartSeed: data.chartSeed,
-    templateId: data.templateId,
-  });
+  let audioFields: {
+    audioStorageKey: string | null;
+    audioSource: "local_synth" | "ai" | "imported";
+    audioDurationMs: number;
+    audioFormat: string;
+    audioSizeBytes: number | null;
+    aiProvider: string | null;
+    aiModel: string | null;
+    generationJobId: string | null;
+    hasVocals: boolean;
+    lyrics: string | null;
+    timedLyrics: GenerationTimedLyric[] | null;
+  };
+  let prompt = data.prompt ?? null;
 
-  return NextResponse.json({ ok: true, track }, { status: 201 });
+  if (data.generationJobId) {
+    if (data.sourceType !== "generated") {
+      return NextResponse.json({ ok: false, error: "invalid_source_type" }, { status: 400 });
+    }
+    const job = await getGenerationJobById(data.generationJobId);
+    if (!job || job.userId !== auth.user.id) {
+      return NextResponse.json({ ok: false, error: "generation_not_found" }, { status: 404 });
+    }
+    if (job.status !== "succeeded" || !job.audioStorageKey) {
+      return NextResponse.json({ ok: false, error: "generation_not_ready" }, { status: 409 });
+    }
+    const duplicate = await findTrackByGenerationJobId(job.id);
+    if (duplicate) {
+      return NextResponse.json(
+        { ok: false, error: "generation_already_published", trackId: duplicate.id },
+        { status: 409 }
+      );
+    }
+    prompt = job.prompt;
+    audioFields = {
+      audioStorageKey: job.audioStorageKey,
+      audioSource: "ai",
+      audioDurationMs: job.actualDurationMs ?? data.audioDurationMs ?? 48_000,
+      audioFormat: job.audioFormat ?? "mp3",
+      audioSizeBytes: job.audioSizeBytes ?? null,
+      aiProvider: job.provider,
+      aiModel: job.model,
+      generationJobId: job.id,
+      hasVocals: !job.makeInstrumental,
+      lyrics: job.lyrics ?? null,
+      timedLyrics: job.timedLyrics ?? null,
+    };
+  } else if (data.sourceType === "imported") {
+    audioFields = {
+      audioStorageKey: null,
+      audioSource: "imported",
+      audioDurationMs: data.audioDurationMs ?? 48_000,
+      audioFormat: "mp3",
+      audioSizeBytes: null,
+      aiProvider: null,
+      aiModel: null,
+      generationJobId: null,
+      hasVocals: false,
+      lyrics: null,
+      timedLyrics: null,
+    };
+  } else {
+    audioFields = {
+      audioStorageKey: null,
+      audioSource: "local_synth",
+      audioDurationMs: data.audioDurationMs ?? 48_000,
+      audioFormat: "mp3",
+      audioSizeBytes: null,
+      aiProvider: null,
+      aiModel: null,
+      generationJobId: null,
+      hasVocals: false,
+      lyrics: null,
+      timedLyrics: null,
+    };
+  }
+
+  try {
+    const track = await createTrack({
+      userId: auth.user.id,
+      title: data.title,
+      artist: data.artist || auth.user.name || "匿名霓虹",
+      bpm: data.bpm,
+      difficulty: data.difficulty,
+      tags: withTruthfulSourceTag(data.tags, audioFields.audioSource),
+      prompt,
+      sourceType: data.sourceType,
+      coverSeed: data.coverSeed,
+      chartSeed: data.chartSeed,
+      templateId: data.templateId,
+      ...audioFields,
+    });
+    return NextResponse.json({ ok: true, track: stripTrackSecrets(track) }, { status: 201 });
+  } catch (err) {
+    const pgCode =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : "";
+    if (pgCode === "23505" && data.generationJobId) {
+      return NextResponse.json(
+        { ok: false, error: "generation_already_published" },
+        { status: 409 }
+      );
+    }
+    console.error("[tracks] create failed", err);
+    return NextResponse.json({ ok: false, error: "publish_failed" }, { status: 500 });
+  }
 }

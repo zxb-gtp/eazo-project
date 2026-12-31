@@ -30,9 +30,11 @@ export function TrackCard({ track, onLike, onPlay, onRemix }: TrackCardProps) {
   const tagKey =
     track.sourceType === "imported"
       ? "feed.imported"
-      : track.likesCount > 3000
-        ? "feed.trending"
-        : "feed.aiChartReady";
+      : track.audioSource === "local_synth"
+        ? "feed.localSynth"
+        : track.likesCount > 3000
+          ? "feed.trending"
+          : "feed.aiChartReady";
 
   return (
     <article

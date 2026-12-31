@@ -1,14 +1,22 @@
 import type { InferSelectModel } from "drizzle-orm";
 import {
+  boolean,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
 import { users } from "./users";
+import { generationJobs, type GenerationTimedLyric } from "./generation-jobs";
+
+export const AUDIO_SOURCES = ["local_synth", "ai", "imported"] as const;
+
+export type AudioSource = (typeof AUDIO_SOURCES)[number];
 
 export const tracks = pgTable(
   "tracks",
@@ -29,11 +37,27 @@ export const tracks = pgTable(
     templateId: varchar("template_id", { length: 32 }).notNull().default("lane4-dot"),
     likesCount: integer("likes_count").notNull().default(0),
     playsCount: integer("plays_count").notNull().default(0),
+    // PRD v1.2 §6.2 — audio truth lives in private storage; never persist signed URLs.
+    audioStorageKey: text("audio_storage_key"),
+    audioSource: varchar("audio_source", { length: 16 }).notNull().default("local_synth"),
+    audioDurationMs: integer("audio_duration_ms"),
+    audioFormat: varchar("audio_format", { length: 8 }).notNull().default("mp3"),
+    audioSizeBytes: integer("audio_size_bytes"),
+    aiProvider: varchar("ai_provider", { length: 32 }),
+    aiModel: varchar("ai_model", { length: 64 }),
+    generationJobId: uuid("generation_job_id").references(() => generationJobs.id, {
+      onDelete: "set null",
+    }),
+    hasVocals: boolean("has_vocals").notNull().default(false),
+    // V1 timed lyrics (PRD v1.2): copied from the source generation job when publishing AI tracks.
+    lyrics: text("lyrics"),
+    timedLyrics: jsonb("timed_lyrics").$type<GenerationTimedLyric[]>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => ({
     createdAtIdx: index("tracks_created_at_idx").on(table.createdAt),
     userIdIdx: index("tracks_user_id_idx").on(table.userId),
+    generationJobIdx: uniqueIndex("tracks_generation_job_id_idx").on(table.generationJobId),
   })
 );
 

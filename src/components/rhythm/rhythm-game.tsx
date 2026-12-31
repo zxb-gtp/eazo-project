@@ -10,8 +10,9 @@ import { templateById, chartForTemplate, templateName, templateDesc, type GameTe
 import { TRAVEL_MS } from "@/lib/game/constants";
 import { RhythmAudio } from "@/lib/game/audio-engine";
 import { audioSession } from "@/lib/game/audio-session";
-import { registerPlay } from "@/lib/api";
+import { fetchGeneration, fetchGenerationAudioUrl, registerPlay, type GenerationTimedLyricView } from "@/lib/api";
 import { memory } from "@eazo/sdk";
+import { LyricsTicker } from "@/components/rhythm/lyrics-ticker";
 
 export interface GameTrack {
   id: string;
@@ -23,6 +24,14 @@ export interface GameTrack {
   chartSeed: number;
   templateId: string;
   sourceType: "generated" | "imported";
+  audioSource?: "local_synth" | "ai" | "imported";
+  audioDurationMs?: number | null;
+  audioUrl?: string | null;
+  /** Server couldn't resolve the AI audio link — play local synth instead (取链降级). */
+  audioFallback?: boolean;
+  generationJobId?: string | null;
+  lyrics?: string | null;
+  timedLyrics?: GenerationTimedLyricView[] | null;
 }
 
 type Phase = "loading" | "ready" | "starting" | "playing" | "finished";
@@ -423,7 +432,15 @@ export function RhythmGame({
 
   const template = templateById(track.templateId);
   const [chart] = useState<Chart>(() =>
-    chartForTemplate({ bpm: track.bpm, difficulty: track.difficulty, chartSeed: track.chartSeed }, template)
+    chartForTemplate(
+      {
+        bpm: track.bpm,
+        difficulty: track.difficulty,
+        chartSeed: track.chartSeed,
+        audioDurationMs: track.audioDurationMs,
+      },
+      template
+    )
   );
   const [phase, setPhase] = useState<Phase>("loading");
   const [score, setScore] = useState(0);
@@ -441,6 +458,8 @@ export function RhythmGame({
   const [confirm, setConfirm] = useState<ConfirmKind | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [loadNonce, setLoadNonce] = useState(0);
+  const [audioDegraded, setAudioDegraded] = useState(false);
+  const [remoteTimedLyrics, setRemoteTimedLyrics] = useState<GenerationTimedLyricView[]>([]);
   const [announcement, setAnnouncement] = useState("");
   // Lazy init reads persisted calibration on the client. The ready overlay is
   // not rendered on the server (phase starts at "loading"), so no hydration mismatch.
@@ -534,9 +553,33 @@ export function RhythmGame({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPhase("loading");
 
+    const isAiAudio = track.audioSource === "ai" || (!!preview && !!track.generationJobId);
     void (async () => {
+      setAudioDegraded(false);
       try {
-        if (track.sourceType === "imported" && imported) {
+        if (isAiAudio) {
+          if (track.audioFallback) {
+            // Server already degraded the AI link (取链降级): go straight to local synth.
+            await engine.loadSynth(track.bpm, track.chartSeed);
+            setAudioDegraded(true);
+            toast.info(t("play.localFallback"));
+          } else {
+            try {
+              let url = track.audioUrl ?? null;
+              if (!url && track.generationJobId) {
+                const res = await fetchGenerationAudioUrl(track.generationJobId);
+                url = res.url;
+              }
+              if (!url) throw new Error("audio_url_missing");
+              await engine.loadAudioUrl(url);
+            } catch {
+              // 取链降级: an unavailable AI link must not strand the player on the error screen.
+              await engine.loadSynth(track.bpm, track.chartSeed);
+              setAudioDegraded(true);
+              toast.info(t("play.localFallback"));
+            }
+          }
+        } else if (track.sourceType === "imported" && imported) {
           engine.loadBuffer(imported);
         } else {
           await engine.loadSynth(track.bpm, track.chartSeed);
@@ -557,7 +600,42 @@ export function RhythmGame({
       engine.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [track.id, track.sourceType, track.bpm, track.chartSeed, loadNonce]);
+  }, [
+    track.id,
+    track.sourceType,
+    track.audioSource,
+    track.audioUrl,
+    track.audioFallback,
+    track.generationJobId,
+    track.bpm,
+    track.chartSeed,
+    loadNonce,
+  ]);
+
+  // Preview drafts only carry generationJobId in the URL; fetch the job's timed
+  // lyrics once so the ticker works in preview too (best-effort, never blocks play).
+  useEffect(() => {
+    if (!preview || !track.generationJobId) return;
+    if (track.timedLyrics && track.timedLyrics.length > 0) return;
+    const jobId = track.generationJobId;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const job = await fetchGeneration(jobId);
+        if (!cancelled && job.timedLyrics && job.timedLyrics.length > 0) {
+          setRemoteTimedLyrics(job.timedLyrics);
+        }
+      } catch {
+        /* lyrics are optional */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [preview, track.generationJobId, track.timedLyrics]);
+
+  const timedLyricsLines =
+    track.timedLyrics && track.timedLyrics.length > 0 ? track.timedLyrics : remoteTimedLyrics;
 
   // ---- player calibration: judgment offset + key sound + tunable windows ----
   // These effects are independent of the one-shot keyboard registration
@@ -1320,11 +1398,14 @@ export function RhythmGame({
   // so it cannot be a pure derivation of phase without changing SR behavior.
   useEffect(() => {
     if (phase === "loading") {
+      const isAiAudio = track.audioSource === "ai" || (!!preview && !!track.generationJobId);
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setAnnouncement(
-        track.sourceType === "imported"
-          ? t("play.loadingImport", { defaultValue: "正在解码导入音频…" })
-          : t("play.loadingSynth", { defaultValue: "正在合成音轨，准备演出…" })
+        isAiAudio
+          ? t("play.loadingAi", { defaultValue: "正在加载 AI 音轨…" })
+          : track.sourceType === "imported"
+            ? t("play.loadingImport", { defaultValue: "正在解码导入音频…" })
+            : t("play.loadingSynth", { defaultValue: "正在合成音轨，准备演出…" })
       );
     } else if (phase === "ready") {
       setAnnouncement(t("play.readyStatus", { defaultValue: "谱面已就绪，点击开始演出进入游玩" }));
@@ -1431,6 +1512,13 @@ export function RhythmGame({
           </strong>
         </div>
       </div>
+
+      {/* timed lyrics ticker — reads engine.songTime() via rAF, shows the active line */}
+      <LyricsTicker
+        lines={timedLyricsLines}
+        getTimeMs={() => engineRef.current?.songTime() ?? 0}
+        active={phase === "playing" || phase === "starting"}
+      />
 
       {/* top actions: exit on the left, restart / finish on the right — 44×44, 8px gap */}
       <div className="absolute left-3.5 top-[calc(var(--eazo-safe-area-top)+78px)] z-[5]">
@@ -1723,7 +1811,11 @@ export function RhythmGame({
           >
             <Loader2 className="h-8 w-8 animate-spin" style={{ color: B.primary }} aria-hidden />
             <p className="text-[13px]" style={{ color: B.muted }} role="status">
-              {track.sourceType === "imported" ? t("play.loadingImport") : t("play.loadingSynth")}
+              {track.audioSource === "ai" || (!!preview && !!track.generationJobId)
+                ? t("play.loadingAi")
+                : track.sourceType === "imported"
+                  ? t("play.loadingImport")
+                  : t("play.loadingSynth")}
             </p>
           </div>
         )}
@@ -1809,6 +1901,16 @@ export function RhythmGame({
             <p className="mt-2 text-center text-[10px]" style={{ color: B.muted }} role="status">
               {t("play.hintKeys", { keys: template.keyLabels.join(" / ") })}
             </p>
+            {audioDegraded && (
+              <p
+                className="mt-1 text-center text-[10px] font-bold"
+                style={{ color: B.accent }}
+                role="status"
+                data-el="audio-fallback-note"
+              >
+                {t("play.localFallback")}
+              </p>
+            )}
             {/* judgement calibration (remote HEAD 6b50873), B-direction shell.
                 Three tuning levers: offset, Perfect window, hit window. */}
             <div

@@ -1,0 +1,193 @@
+import { and, asc, desc, eq, gte, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import { db } from "../client";
+import { generationJobs, type GenerationJob } from "../schema/generation-jobs";
+import type { GenerationCostAggregate } from "@/lib/music/cost-monitor";
+import type { ReserveGenerationOutcome } from "@/lib/music/generation-service";
+
+export type NewGenerationJob = typeof generationJobs.$inferInsert;
+
+const COMPLETED_JOB_STATUSES = ["succeeded", "failed", "canceled"] as const;
+const ACTIVE_JOB_STATUSES = ["queued", "generating"] as const;
+
+export async function createGenerationJobRecord(values: NewGenerationJob): Promise<GenerationJob> {
+  const rows = await db.insert(generationJobs).values(values).returning();
+  return rows[0];
+}
+
+/**
+ * Atomically reserves a daily quota slot and inserts the job row before any
+ * paid provider call. A per-user advisory transaction lock serializes the
+ * check-then-insert so concurrent POST /api/generations cannot over-issue
+ * provider tasks; other users are never blocked. Existing (user,
+ * clientRequestId) pairs are returned as `reused` without inserting.
+ */
+export async function reserveGenerationJob(
+  values: NewGenerationJob,
+  quota: { since: Date; dailyLimit: number }
+): Promise<ReserveGenerationOutcome> {
+  const userId = values.userId;
+  const clientRequestId = values.clientRequestId ?? null;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${userId}, 0))`);
+    if (clientRequestId) {
+      const existing = await tx
+        .select()
+        .from(generationJobs)
+        .where(
+          and(
+            eq(generationJobs.userId, userId),
+            eq(generationJobs.clientRequestId, clientRequestId)
+          )
+        )
+        .limit(1);
+      if (existing[0]) return { outcome: "reused", job: existing[0] } as const;
+    }
+    const rows = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(generationJobs)
+      .where(
+        and(
+          eq(generationJobs.userId, userId),
+          gte(generationJobs.createdAt, quota.since),
+          notInArray(generationJobs.status, ["failed", "canceled"])
+        )
+      );
+    if ((rows[0]?.count ?? 0) >= quota.dailyLimit) {
+      return { outcome: "limit_reached" } as const;
+    }
+    const inserted = await tx.insert(generationJobs).values(values).returning();
+    return { outcome: "reserved", job: inserted[0] } as const;
+  });
+}
+
+export async function getGenerationJobById(id: string): Promise<GenerationJob | undefined> {
+  const rows = await db.select().from(generationJobs).where(eq(generationJobs.id, id)).limit(1);
+  return rows[0];
+}
+
+export async function findGenerationJobByClientRequestId(
+  userId: string,
+  clientRequestId: string
+): Promise<GenerationJob | undefined> {
+  const rows = await db
+    .select()
+    .from(generationJobs)
+    .where(
+      and(
+        eq(generationJobs.userId, userId),
+        eq(generationJobs.clientRequestId, clientRequestId)
+      )
+    )
+    .limit(1);
+  return rows[0];
+}
+
+/** Jobs that consume today's quota: failed/canceled attempts do not count. */
+export async function countQuotaGenerationJobs(userId: string, since: Date): Promise<number> {
+  const rows = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(generationJobs)
+    .where(
+      and(
+        eq(generationJobs.userId, userId),
+        gte(generationJobs.createdAt, since),
+        notInArray(generationJobs.status, ["failed", "canceled"])
+      )
+    );
+  return rows[0]?.count ?? 0;
+}
+
+/** Estimated cost aggregate for jobs created since `since` (all users). Read-only. */
+export async function getGenerationCostSummarySince(
+  since: Date
+): Promise<GenerationCostAggregate> {
+  const rows = await db
+    .select({
+      totalJobs: sql<number>`count(*)::int`,
+      succeeded: sql<number>`count(*) filter (where ${generationJobs.status} = 'succeeded')::int`,
+      failed: sql<number>`count(*) filter (where ${generationJobs.status} = 'failed')::int`,
+      canceled: sql<number>`count(*) filter (where ${generationJobs.status} = 'canceled')::int`,
+      uncertain: sql<number>`count(*) filter (where ${generationJobs.status} = 'uncertain')::int`,
+      active: sql<number>`count(*) filter (where ${generationJobs.status} in ('queued', 'generating'))::int`,
+      estimatedCostCny: sql<number>`coalesce(sum(${generationJobs.costEstimate}), 0)::float8`,
+    })
+    .from(generationJobs)
+    .where(gte(generationJobs.createdAt, since));
+  return (
+    rows[0] ?? {
+      totalJobs: 0,
+      succeeded: 0,
+      failed: 0,
+      canceled: 0,
+      uncertain: 0,
+      active: 0,
+      estimatedCostCny: 0,
+    }
+  );
+}
+
+export async function updateGenerationJob(
+  id: string,
+  patch: Partial<NewGenerationJob>
+): Promise<GenerationJob | undefined> {
+  const rows = await db
+    .update(generationJobs)
+    .set({ ...patch, updatedAt: new Date() })
+    .where(eq(generationJobs.id, id))
+    .returning();
+  return rows[0];
+}
+
+/** Active jobs the sweeper may advance (oldest first), bounded by `limit`. */
+export async function listSweepableGenerationJobs(limit: number): Promise<GenerationJob[]> {
+  return db
+    .select()
+    .from(generationJobs)
+    .where(inArray(generationJobs.status, [...ACTIVE_JOB_STATUSES]))
+    .orderBy(asc(generationJobs.createdAt))
+    .limit(limit);
+}
+
+/** Completed jobs whose result the owner has not acknowledged yet. */
+export async function listPendingGenerationResults(
+  userId: string,
+  limit: number
+): Promise<GenerationJob[]> {
+  return db
+    .select()
+    .from(generationJobs)
+    .where(
+      and(
+        eq(generationJobs.userId, userId),
+        inArray(generationJobs.status, [...COMPLETED_JOB_STATUSES]),
+        isNull(generationJobs.resultAcknowledgedAt)
+      )
+    )
+    .orderBy(desc(generationJobs.completedAt))
+    .limit(limit);
+}
+
+/**
+ * Marks completed jobs acknowledged for their owner. Only the owner's
+ * completed, still-unacknowledged rows are updated; returns rows updated.
+ */
+export async function acknowledgeGenerationResults(
+  userId: string,
+  jobIds: string[],
+  acknowledgedAt: Date
+): Promise<number> {
+  if (jobIds.length === 0) return 0;
+  const rows = await db
+    .update(generationJobs)
+    .set({ resultAcknowledgedAt: acknowledgedAt, updatedAt: acknowledgedAt })
+    .where(
+      and(
+        eq(generationJobs.userId, userId),
+        inArray(generationJobs.id, jobIds),
+        inArray(generationJobs.status, [...COMPLETED_JOB_STATUSES]),
+        isNull(generationJobs.resultAcknowledgedAt)
+      )
+    )
+    .returning({ id: generationJobs.id });
+  return rows.length;
+}

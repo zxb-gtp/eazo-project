@@ -131,8 +131,16 @@ export function templateDesc(t: Translate, tpl: GameTemplate): string {
 
 /** Deterministic chart for a track under a given template. */
 export function chartForTemplate(
-  track: { bpm: number; difficulty: number; chartSeed: number },
+  track: { bpm: number; difficulty: number; chartSeed: number; audioDurationMs?: number | null },
   tpl: GameTemplate
 ): Chart {
-  return generateChart(track.bpm, track.difficulty, track.chartSeed, tpl.mode, tpl.lanes, tpl.noteStyle);
+  return generateChart(
+    track.bpm,
+    track.difficulty,
+    track.chartSeed,
+    tpl.mode,
+    tpl.lanes,
+    tpl.noteStyle,
+    track.audioDurationMs ?? undefined
+  );
 }

@@ -4,6 +4,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import path from "path";
 import postgres from "postgres";
 
+config({ path: ".env.local" });
 config({ path: ".env" });
 
 const runMigrate = async () => {
