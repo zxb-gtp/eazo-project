@@ -13,13 +13,26 @@ function readFiniteNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+const SECTION_MARKER_LINE_RE =
+  /^\[(?:主歌|副歌|导歌|桥段|前奏|尾奏|间奏|尾声|verse|chorus|bridge|pre-chorus|prechorus|post-chorus|intro|outro|hook|break|interlude|refrain)[^\]]*\]$/i;
+
+/** True only when the whole line is a section marker like "[Verse]" / "[副歌]"; inline mentions are kept. */
+export function isSectionMarkerLine(text: string): boolean {
+  return SECTION_MARKER_LINE_RE.test(text.trim());
+}
+
 /**
  * Sanitizes provider lyrics text. Any unexpected shape returns null so a
  * malformed provider payload can never fail an otherwise successful job.
  */
 export function sanitizeLyrics(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
-  const cleaned = raw.replace(/\u0000/g, "").trim();
+  const cleaned = raw
+    .replace(/\u0000/g, "")
+    .split(/\r?\n/)
+    .filter((line) => !isSectionMarkerLine(line))
+    .join("\n")
+    .trim();
   if (!cleaned) return null;
   return cleaned.length > LYRICS_MAX_CHARS ? cleaned.slice(0, LYRICS_MAX_CHARS).trimEnd() : cleaned;
 }
@@ -35,7 +48,7 @@ export function sanitizeTimedLyrics(raw: unknown): GenerationTimedLyric[] | null
   for (const item of raw) {
     if (!isRecord(item)) continue;
     const text = typeof item.text === "string" ? item.text.replace(/\u0000/g, "").trim() : "";
-    if (!text) continue;
+    if (!text || isSectionMarkerLine(text)) continue;
     const rawStart = readFiniteNumber(item.startMs) ?? readFiniteNumber(item.start_ms);
     const rawEnd = readFiniteNumber(item.endMs) ?? readFiniteNumber(item.end_ms);
     if (rawStart === undefined || rawEnd === undefined) continue;

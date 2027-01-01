@@ -45,6 +45,30 @@ test("sanitizeTimedLyrics filters invalid lines, normalizes ranges, sorts, and c
   assert.equal(capped?.[0].text, "line 0");
 });
 
+test("provider lyric sanitizers strip whole-line section markers from real HappyShrimp AI lyrics", () => {
+  // Observed real HappyShrimp 2.0 output: lyrics & timed_lyrics include "[Verse]", "[Pre-Chorus]", "[Chorus]" entries.
+  const rawLyrics =
+    "[Verse]\n雨落在深夜的十字路口\n霓虹把水洼染成温柔\n[Pre-Chorus]\n有些话憋了太久\n[Chorus]\n让雨带走所有";
+  assert.equal(
+    sanitizeLyrics(rawLyrics),
+    "雨落在深夜的十字路口\n霓虹把水洼染成温柔\n有些话憋了太久\n让雨带走所有"
+  );
+  // Inline tag mention inside a lyric line is real lyric text and must be preserved.
+  assert.equal(sanitizeLyrics("把 [Chorus] 写进这首歌"), "把 [Chorus] 写进这首歌");
+  assert.equal(sanitizeLyrics("[Verse]\n[Chorus]"), null);
+
+  const timed = sanitizeTimedLyrics([
+    { text: "[Verse]", startMs: 18160, endMs: 18240, confidence: 0, estimated: true },
+    { text: "雨落在深夜的十字路口", startMs: 18400, endMs: 21200, confidence: 1 },
+    { text: "[Pre-Chorus]", startMs: 23500, endMs: 23580 },
+    { text: "有些话憋了太久", startMs: 24100, endMs: 26500 },
+  ]);
+  assert.deepEqual(timed, [
+    { text: "雨落在深夜的十字路口", startMs: 18400, endMs: 21200, confidence: 1 },
+    { text: "有些话憋了太久", startMs: 24100, endMs: 26500 },
+  ]);
+});
+
 test("findActiveLyricIndex maps song time to the active line and returns -1 in gaps", () => {
   const lines = [
     { startMs: 1000, endMs: 2000 },

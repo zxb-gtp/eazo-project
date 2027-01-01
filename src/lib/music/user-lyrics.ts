@@ -1,4 +1,5 @@
 import { HAPPYSHRIMP_PROMPT_MAX_CHARS } from "./happyshrimp";
+import { isSectionMarkerLine } from "./lyrics";
 
 export const CUSTOM_LYRICS_MAX_INPUT_CHARS = 500;
 export const USER_LYRICS_MAX_LINES = 8;
@@ -107,6 +108,8 @@ export function resolveCustomLyricResult(input: {
   const validProviderTimed = (input.providerTimedLyrics ?? []).filter(
     (l) =>
       l &&
+      typeof l.text === "string" &&
+      !isSectionMarkerLine(l.text) &&
       typeof l.startMs === "number" &&
       typeof l.endMs === "number" &&
       Number.isFinite(l.startMs) &&

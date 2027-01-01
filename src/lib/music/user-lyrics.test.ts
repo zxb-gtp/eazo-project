@@ -106,3 +106,45 @@ test("resolveCustomLyricResult prefers provider timings when line count matches 
   assert.equal(resNoTime.timedLyrics?.length, 2);
   assert.ok((resNoTime.timedLyrics?.[1].endMs ?? 0) > 30_000);
 });
+
+test("resolveCustomLyricResult ignores section-marker timed entries so real per-line timings match user lines", () => {
+  // Real HappyShrimp 2.0 shape: 6 user lines matched verbatim, but provider timed_lyrics has 9 items (3 section tags).
+  const providerTimed = [
+    { text: "[Verse]", startMs: 4180, endMs: 4240 },
+    { text: "霓虹落进雨里 城市还没睡", startMs: 4320, endMs: 10400 },
+    { text: "我们沿着光走 不问终点", startMs: 10800, endMs: 15400 },
+    { text: "把心跳调成 午夜的频率", startMs: 15760, endMs: 19700 },
+    { text: "在最后一盏灯熄灭之前", startMs: 20000, endMs: 26400 },
+    { text: "[Chorus]", startMs: 26500, endMs: 26580 },
+    { text: "如果夜色也有归期", startMs: 26880, endMs: 34100 },
+    { text: "请把我留在有你的这一季", startMs: 34480, endMs: 41200 },
+  ];
+  const customLyrics = [
+    "霓虹落进雨里 城市还没睡",
+    "我们沿着光走 不问终点",
+    "把心跳调成 午夜的频率",
+    "在最后一盏灯熄灭之前",
+    "如果夜色也有归期",
+    "请把我留在有你的这一季",
+  ].join("\n");
+  const res = resolveCustomLyricResult({
+    customLyrics,
+    providerLyrics: customLyrics,
+    providerTimedLyrics: providerTimed,
+    durationMs: 55_301,
+  });
+  assert.equal(res.lyrics, customLyrics);
+  assert.equal(res.timedLyrics.length, 6);
+  // Must use exact provider per-line timings (4th line at 20000ms, not stretched ~23600ms).
+  assert.deepEqual(
+    res.timedLyrics.map((t) => [t.startMs, t.endMs]),
+    [
+      [4320, 10400],
+      [10800, 15400],
+      [15760, 19700],
+      [20000, 26400],
+      [26880, 34100],
+      [34480, 41200],
+    ]
+  );
+});
