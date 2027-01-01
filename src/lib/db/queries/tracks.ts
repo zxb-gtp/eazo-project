@@ -1,6 +1,8 @@
 import { and, count, desc, eq, gte, ilike, inArray, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { db } from "../client";
 import { trackLikes } from "../schema/track-likes";
+import { trackReports } from "../schema/track-reports";
+import { artistFollows } from "../schema/artist-follows";
 import { tracks, type Track } from "../schema/tracks";
 import type { GenerationTimedLyric } from "../schema/generation-jobs";
 import {
@@ -26,7 +28,15 @@ import {
   FEED_MAX_LIMIT,
 } from "@/lib/community/feed-query";
 
-export type TrackWithLike = Track & { liked: boolean };
+export type TrackWithLike = Track & {
+  liked: boolean;
+  /** True when the authenticated viewer follows this track's author. */
+  followingAuthor?: boolean;
+  /** True when the authenticated viewer has already reported this track. */
+  reported?: boolean;
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const baseSelect = {
   id: tracks.id,
@@ -54,6 +64,8 @@ const baseSelect = {
   hasVocals: tracks.hasVocals,
   lyrics: tracks.lyrics,
   timedLyrics: tracks.timedLyrics,
+  lyricSource: tracks.lyricSource,
+  lyricEdited: tracks.lyricEdited,
   status: tracks.status,
   hiddenAt: tracks.hiddenAt,
   hiddenReason: tracks.hiddenReason,
@@ -161,7 +173,11 @@ export async function queryTracks(
     const page = afterCursor.slice(0, limit);
     const hasMore = afterCursor.length > limit;
     return {
-      tracks: page,
+      tracks: page.map((t) => ({
+        ...t,
+        followingAuthor: t.followingAuthor ?? false,
+        reported: t.reported ?? false,
+      })),
       total: matched.length,
       hasMore,
       nextCursor: hasMore && page.length ? encodeFeedCursor(page[page.length - 1], filters.sort) : null,
@@ -196,24 +212,17 @@ export async function queryTracks(
       ? encodeFeedCursor(pageRows[pageRows.length - 1], filters.sort)
       : null;
 
-  const likedSet = new Set<string>();
-  if (opts.viewerId && pageRows.length) {
-    const liked = await db
-      .select({ trackId: trackLikes.trackId })
-      .from(trackLikes)
-      .where(
-        and(
-          eq(trackLikes.userId, opts.viewerId),
-          inArray(
-            trackLikes.trackId,
-            pageRows.map((r) => r.id)
-          )
-        )
-      );
-    liked.forEach((l) => likedSet.add(l.trackId));
-  }
+  const { likedSet, followingAuthorSet, reportedSet } = await getViewerTrackFlags(
+    pageRows,
+    opts.viewerId
+  );
   return {
-    tracks: pageRows.map((r) => ({ ...r, liked: likedSet.has(r.id) })) satisfies TrackWithLike[],
+    tracks: pageRows.map((r) => ({
+      ...r,
+      liked: likedSet.has(r.id),
+      followingAuthor: followingAuthorSet.has(r.userId),
+      reported: reportedSet.has(r.id),
+    })) satisfies TrackWithLike[],
     total: Number(countRow?.value ?? 0),
     hasMore,
     nextCursor,
@@ -263,11 +272,71 @@ export async function getTrackById(
   opts: { includeHidden?: boolean } = {}
 ): Promise<Track | undefined> {
   if (previewMockEnabled()) return getMockTrackById(id);
+  if (!UUID_RE.test(id)) return undefined;
   const where = opts.includeHidden
     ? eq(tracks.id, id)
     : and(eq(tracks.id, id), eq(tracks.status, "visible"));
   const rows = await db.select().from(tracks).where(where).limit(1);
   return rows[0];
+}
+
+/** Returns whether `userId` liked `trackId`; false for anonymous viewers or non-UUID ids. */
+export async function isTrackLikedByUser(
+  trackId: string,
+  userId?: string | null
+): Promise<boolean> {
+  if (!userId || !UUID_RE.test(trackId) || previewMockEnabled()) return false;
+  const rows = await db
+    .select({ id: trackLikes.id })
+    .from(trackLikes)
+    .where(and(eq(trackLikes.userId, userId), eq(trackLikes.trackId, trackId)))
+    .limit(1);
+  return rows.length > 0;
+}
+
+export interface ViewerTrackFlags {
+  likedSet: Set<string>;
+  followingAuthorSet: Set<string>;
+  reportedSet: Set<string>;
+}
+
+/**
+ * Batch-resolves viewer-specific flags (`liked`, `followingAuthor`, `reported`)
+ * for a page of tracks in 3 indexed `IN` queries (zero N+1). Anonymous viewers
+ * and preview-mock mode return empty sets.
+ */
+export async function getViewerTrackFlags(
+  rows: ReadonlyArray<{ id: string; userId: string }>,
+  viewerId?: string
+): Promise<ViewerTrackFlags> {
+  const likedSet = new Set<string>();
+  const followingAuthorSet = new Set<string>();
+  const reportedSet = new Set<string>();
+  if (!viewerId || rows.length === 0 || previewMockEnabled()) {
+    return { likedSet, followingAuthorSet, reportedSet };
+  }
+  const trackIds = rows.map((r) => r.id);
+  const authorIds = [...new Set(rows.map((r) => r.userId))];
+  const [liked, follows, reports] = await Promise.all([
+    db
+      .select({ trackId: trackLikes.trackId })
+      .from(trackLikes)
+      .where(and(eq(trackLikes.userId, viewerId), inArray(trackLikes.trackId, trackIds))),
+    db
+      .select({ followingId: artistFollows.followingId })
+      .from(artistFollows)
+      .where(
+        and(eq(artistFollows.followerId, viewerId), inArray(artistFollows.followingId, authorIds))
+      ),
+    db
+      .select({ trackId: trackReports.trackId })
+      .from(trackReports)
+      .where(and(eq(trackReports.reporterId, viewerId), inArray(trackReports.trackId, trackIds))),
+  ]);
+  liked.forEach((l) => likedSet.add(l.trackId));
+  follows.forEach((f) => followingAuthorSet.add(f.followingId));
+  reports.forEach((r) => reportedSet.add(r.trackId));
+  return { likedSet, followingAuthorSet, reportedSet };
 }
 
 export async function createTrack(data: {
@@ -293,6 +362,8 @@ export async function createTrack(data: {
   hasVocals?: boolean;
   lyrics?: string | null;
   timedLyrics?: GenerationTimedLyric[] | null;
+  lyricSource?: string | null;
+  lyricEdited?: boolean;
 }): Promise<Track> {
   const rows = await db
     .insert(tracks)
@@ -320,6 +391,8 @@ export async function createTrack(data: {
       hasVocals: data.hasVocals ?? false,
       lyrics: data.lyrics ?? null,
       timedLyrics: data.timedLyrics ?? null,
+      lyricSource: data.lyricSource ?? null,
+      lyricEdited: data.lyricEdited ?? false,
     })
     .returning();
   return rows[0];
@@ -336,13 +409,23 @@ export async function findTrackByGenerationJobId(
   return rows[0];
 }
 
-export async function listMyTracks(userId: string): Promise<Track[]> {
-  return db
+export async function listMyTracks(userId: string): Promise<TrackWithLike[]> {
+  const rows = await db
     .select()
     .from(tracks)
     .where(eq(tracks.userId, userId))
     .orderBy(desc(tracks.createdAt))
     .limit(100);
+  if (rows.length === 0) return [];
+  const likedSet = new Set(
+    (
+      await db
+        .select({ trackId: trackLikes.trackId })
+        .from(trackLikes)
+        .where(and(eq(trackLikes.userId, userId), inArray(trackLikes.trackId, rows.map((r) => r.id))))
+    ).map((r) => r.trackId)
+  );
+  return rows.map((r) => ({ ...r, liked: likedSet.has(r.id) }));
 }
 
 /**
@@ -360,46 +443,82 @@ export async function listTopLikedTracks(limit = 3): Promise<Track[]> {
 
 /**
  * Toggles a like for (userId, trackId) and keeps tracks.likesCount in sync.
- * Returns null when the track does not exist or has been hidden (下架).
+ * Serialized per (user, track) in one transaction with the track row locked,
+ * so concurrent toggles never duplicate `track_likes` rows, double-decrement
+ * `likesCount` below 0, or hit unique-constraint 500s. Non-UUID ids and missing
+ * or hidden tracks return null.
  */
 export async function toggleTrackLike(
   userId: string,
   trackId: string
 ): Promise<{ liked: boolean; likesCount: number } | null> {
-  const visible = await db
-    .select({ id: tracks.id })
-    .from(tracks)
-    .where(and(eq(tracks.id, trackId), eq(tracks.status, "visible")))
-    .limit(1);
-  if (!visible.length) return null;
+  if (!UUID_RE.test(trackId)) return null;
 
-  const existing = await db
-    .select({ id: trackLikes.id })
-    .from(trackLikes)
-    .where(and(eq(trackLikes.userId, userId), eq(trackLikes.trackId, trackId)))
-    .limit(1);
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`${trackId}:${userId}`}, 0))`
+    );
+    const lockedTracks = await tx
+      .select({ id: tracks.id })
+      .from(tracks)
+      .where(and(eq(tracks.id, trackId), eq(tracks.status, "visible")))
+      .limit(1)
+      .for("update");
+    if (!lockedTracks.length) return null;
 
-  if (existing.length) {
-    await db.delete(trackLikes).where(eq(trackLikes.id, existing[0].id));
-    const rows = await db
+    const existing = await tx
+      .select({ id: trackLikes.id })
+      .from(trackLikes)
+      .where(and(eq(trackLikes.userId, userId), eq(trackLikes.trackId, trackId)))
+      .limit(1);
+
+    if (existing.length) {
+      await tx.delete(trackLikes).where(eq(trackLikes.id, existing[0].id));
+      const rows = await tx
+        .update(tracks)
+        .set({ likesCount: sql`greatest(0, ${tracks.likesCount} - 1)` })
+        .where(eq(tracks.id, trackId))
+        .returning({ likesCount: tracks.likesCount });
+      return { liked: false, likesCount: rows[0]?.likesCount ?? 0 };
+    }
+
+    await tx.insert(trackLikes).values({ userId, trackId });
+    const rows = await tx
       .update(tracks)
-      .set({ likesCount: sql`${tracks.likesCount} - 1` })
+      .set({ likesCount: sql`${tracks.likesCount} + 1` })
       .where(eq(tracks.id, trackId))
       .returning({ likesCount: tracks.likesCount });
-    return { liked: false, likesCount: Math.max(0, rows[0]?.likesCount ?? 0) };
-  }
-
-  await db.insert(trackLikes).values({ userId, trackId });
-  const rows = await db
-    .update(tracks)
-          .set({ likesCount: sql`${tracks.likesCount} + 1` })
-    .where(eq(tracks.id, trackId))
-    .returning({ likesCount: tracks.likesCount });
-  return { liked: true, likesCount: rows[0]?.likesCount ?? 1 };
+    return { liked: true, likesCount: rows[0]?.likesCount ?? 1 };
+  });
 }
 
-/** Counts a play only for visible tracks; returns false when missing or hidden. */
+export interface MyTrackStats {
+  /** All published tracks including hidden ones (matches HTML 我的作品 count). */
+  tracks: number;
+  likes: number;
+  plays: number;
+}
+
+/** Unbounded aggregate for the `me-stats` card so totals never truncate at 100 rows. */
+export async function getMyTrackStats(userId: string): Promise<MyTrackStats> {
+  const [row] = await db
+    .select({
+      tracks: count(),
+      likes: sql<number>`coalesce(sum(${tracks.likesCount}), 0)::int`,
+      plays: sql<number>`coalesce(sum(${tracks.playsCount}), 0)::int`,
+    })
+    .from(tracks)
+    .where(eq(tracks.userId, userId));
+  return {
+    tracks: Number(row?.tracks ?? 0),
+    likes: Number(row?.likes ?? 0),
+    plays: Number(row?.plays ?? 0),
+  };
+}
+
+/** Counts a play only for visible tracks; returns false when missing, non-UUID or hidden. */
 export async function incrementTrackPlays(trackId: string): Promise<boolean> {
+  if (!UUID_RE.test(trackId)) return false;
   if (previewMockEnabled()) return Boolean(getMockTrackById(trackId));
   const rows = await db
     .update(tracks)

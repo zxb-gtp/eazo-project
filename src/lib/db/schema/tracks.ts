@@ -52,6 +52,9 @@ export const tracks = pgTable(
     // V1 timed lyrics (PRD v1.2): copied from the source generation job when publishing AI tracks.
     lyrics: text("lyrics"),
     timedLyrics: jsonb("timed_lyrics").$type<GenerationTimedLyric[]>(),
+    // 'user' = 自定义歌词, 'ai' = AI 写词, null = 无人声/非 AI；lyricEdited 记录发布后歌词编辑。
+    lyricSource: varchar("lyric_source", { length: 16 }),
+    lyricEdited: boolean("lyric_edited").notNull().default(false),
     // V1 compliance baseline: soft-delete marker for takedown. Public reads filter status='visible'.
     status: varchar("status", { length: 16 }).notNull().default("visible"),
     hiddenAt: timestamp("hidden_at"),

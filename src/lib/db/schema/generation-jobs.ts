@@ -67,6 +67,10 @@ export const generationJobs = pgTable(
     /** Provider-returned lyrics (text) and timed lyric lines, sanitized before persisting. */
     lyrics: text("lyrics"),
     timedLyrics: jsonb("timed_lyrics").$type<GenerationTimedLyric[]>(),
+    /** Canonical user-supplied lyric lines (newline-separated) when lyricMode=user. */
+    customLyrics: text("custom_lyrics"),
+    /** 'user' = user lyrics, 'ai' = AI lyrics (vocal), null = instrumental. */
+    lyricSource: varchar("lyric_source", { length: 16 }),
     /** Automatic provider retries spent because the returned audio failed duration validation (max 1). */
     durationRetryCount: integer("duration_retry_count").notNull().default(0),
     errorCode: varchar("error_code", { length: 64 }),

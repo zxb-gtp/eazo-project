@@ -1,0 +1,50 @@
+External royalty-free test tracks (bundled locally for 3102 preview verification)
+=================================================================================
+All tracks below are published on Free Music Archive (freemusicarchive.org) under a
+Creative Commons Attribution (CC BY) license with NO NonCommercial (NC) restriction.
+Free Music Archive track metadata marks all 5 as AI-generated: No.
+Each track's own Free Music Archive page cover image was downloaded and paired with
+that exact track (verified visually and by source URL in manifest.json).
+The MP3 audio content itself is unmodified. Tracks are labeled "↗ 外部导入"
+(audioSource: "imported"), never "AI 生成", and carry no fabricated lyrics.
+
+1. "Motivational Synth Pop" — Orchestraman
+   - Track page : https://freemusicarchive.org/music/orchestraman/synthpop-background/motivational-synth-pop/
+   - MP3 source : https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/iJjgQR7K78eBiaR9Qvz0RB6l4oRNIz5OwNsYwU0j.mp3
+   - Cover image: https://freemusicarchive.org/image/?file=album_image%2Fhs7J3EE2wPLQ1S9qK8pCfPqAkLtKVpNhAOuCVoFb.jpg&width=400&height=400&type=album
+   - License    : CC BY 4.0 International — https://creativecommons.org/licenses/by/4.0
+   - Local MP3  : public/demo-music/01-motivational-synth-pop.mp3 (71.340 s)
+   - Local cover: public/demo-music/01-motivational-synth-pop-cover.webp (resized from original cover to 400x400 WebP)
+
+2. "When the Leaves Leaf" — RoccoW
+   - Track page : https://freemusicarchive.org/music/RoccoW/weeklybeats-2026/when-the-leaves-leaf/
+   - MP3 source : https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/bvocblhWQWYmfEJcE38rwOlb0OIApQ3cnuoIWZTC.mp3
+   - Cover image: https://freemusicarchive.org/image/?file=album_image%2FyShbpg5AZRQYc5IuN5V2EXXvCsuvRwUlVCWlNGZC.png&width=400&height=400&type=album
+   - License    : CC BY 4.0 International — https://creativecommons.org/licenses/by/4.0
+   - Local MP3  : public/demo-music/02-when-the-leaves-leaf.mp3 (245.394 s)
+   - Local cover: public/demo-music/02-when-the-leaves-leaf-cover.webp
+
+3. "Look At The Sky" — Joseph Sacco
+   - Track page : https://freemusicarchive.org/music/joseph-sacco/synthwave-yt-shorts/look-at-the-sky/
+   - MP3 source : https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/ELuEXa9ePUoTFQTRosShB99Lg4j3fnMO0YCXH0Fh.mp3
+   - Cover image: https://freemusicarchive.org/image/?file=album_image%2FW3IQrwSKGEiqo2UpfbGVOx2snHTkuH8CpksyNgmI.jpg&width=400&height=400&type=album
+   - License    : CC BY 4.0 International — https://creativecommons.org/licenses/by/4.0
+   - Local MP3  : public/demo-music/03-look-at-the-sky.mp3 (60.000 s)
+   - Local cover: public/demo-music/03-look-at-the-sky-cover.webp
+
+4. "Crossing the Divide" — Kevin MacLeod (incompetech.com)
+   - Track page : https://freemusicarchive.org/music/Kevin_MacLeod/Best_of_2014_1461/Crossing_the_Divide/
+   - MP3 source : https://files.freemusicarchive.org/storage-freemusicarchive-org/music/no_curator/Kevin_MacLeod/Best_of_2014/Kevin_MacLeod_-_Crossing_the_Divide.mp3
+   - Cover image: https://freemusicarchive.org/image/?file=images%2Falbums%2FKevin_MacLeod_-_Best_of_2014_-_20141124132259427.jpg&width=400&height=400&type=album
+   - License    : CC BY 3.0 Unported — https://creativecommons.org/licenses/by/3.0/
+   - Local MP3  : public/demo-music/04-crossing-the-divide.mp3 (193.071 s)
+   - Local cover: public/demo-music/04-crossing-the-divide-cover.jpg (Kevin MacLeod "Best of 2014!" cover shown on track page)
+
+5. "Top Gun" — 1000 Handz (credit "1000Handz.com" per artist note)
+   - Track page : https://freemusicarchive.org/music/1000-handz/cc-by-free-to-use-synthwave-instrumentals/top-gun/
+   - MP3 source : https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/fqEO2PNdJNN5lXsuHoti8LNiD2eUXS2xDrwn9ScL.mp3
+   - Cover image: https://freemusicarchive.org/image/?file=track_image%2Fmv9aUjz3b7kns4hoJNvDKLqILXeQKQKxG9g17x28.png&width=400&height=400&type=track
+   - Artist note: "Creative commons 4.0... Please credit '1000Handz.com' ... Only attribution required!"
+   - License    : CC BY 4.0 International — https://creativecommons.org/licenses/by/4.0
+   - Local MP3  : public/demo-music/05-top-gun.mp3 (152.007 s)
+   - Local cover: public/demo-music/05-top-gun-cover.webp (1000HANDZ logo cover shown on track page)

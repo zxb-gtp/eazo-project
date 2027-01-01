@@ -7,6 +7,7 @@ import {
   listTracksInputObjectSchema,
   registerReadOnlyTrackTools,
 } from "./tracks";
+import { BPM_RANGES } from "@/lib/community/filter-tracks";
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<CallToolResult>;
 
@@ -105,7 +106,7 @@ test("list_tracks handler filters, paginates and validates cursor against shared
       hasMore: boolean;
     };
     assert.equal(ring.count, ring.tracks.length);
-    assert.ok(ring.tracks.every((t) => t.bpm >= 140));
+    assert.ok(ring.tracks.every((t) => t.bpm >= BPM_RANGES.high[0]));
 
     // Cursor mismatched with sort returns a tool-level errorResult, not a crash.
     const mismatch = await listTracks({ limit: 5, sort: "hot", mode: "all", difficulty: "all", bpm: "all", cursor: first.nextCursor! });

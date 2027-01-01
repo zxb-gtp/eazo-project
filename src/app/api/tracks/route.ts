@@ -8,39 +8,15 @@ import {
   stripTrackSecrets,
 } from "@/lib/db/queries";
 import { parseFeedQuery } from "@/lib/community/feed-query";
-import { isValidTemplateId, DEFAULT_TEMPLATE_ID } from "@/lib/game/templates";
+import {
+  createTrackSchema,
+  normalizePublishSeed,
+  resolvePublishLyrics,
+  withTruthfulSourceTag,
+} from "@/lib/tracks/publish-input";
 import type { GenerationTimedLyric } from "@/lib/db/schema/generation-jobs";
-import { z } from "zod";
-
-const createTrackSchema = z.object({
-  title: z.string().trim().min(1).max(60),
-  artist: z.string().trim().min(1).max(40).optional(),
-  bpm: z.number().int().min(60).max(220),
-  difficulty: z.number().int().min(1).max(12),
-  tags: z.array(z.string().trim().min(1).max(12)).max(6).default([]),
-  prompt: z.string().trim().max(500).nullish(),
-  sourceType: z.enum(["generated", "imported"]),
-  coverSeed: z.number().int().min(1).max(1_000_000),
-  chartSeed: z.number().int().min(1).max(1_000_000),
-  templateId: z
-    .string()
-    .trim()
-    .min(1)
-    .max(32)
-    .refine(isValidTemplateId, "invalid_template")
-    .default(DEFAULT_TEMPLATE_ID),
-  audioDurationMs: z.number().int().min(10_000).max(600_000).optional(),
-  generationJobId: z.string().uuid().optional(),
-});
-
-function withTruthfulSourceTag(tags: string[], source: "ai" | "local_synth" | "imported"): string[] {
-  const cleaned = tags.filter(
-    (tag) => tag !== "AI 生成" && tag !== "本地合成" && tag !== "AI 生成（本地）"
-  );
-  if (source === "ai") return ["AI 生成", ...cleaned].slice(0, 6);
-  if (source === "local_synth") return ["本地合成", ...cleaned].slice(0, 6);
-  return cleaned;
-}
+import { resolveTrackPlayback } from "@/lib/music/playback";
+import { DEFAULT_SIGNED_URL_TTL_SEC, getAudioStorage } from "@/lib/music/audio-storage";
 
 /**
  * GET /api/tracks — public community feed (optional auth annotates likes).
@@ -61,9 +37,20 @@ export async function GET(request: NextRequest) {
 
   try {
     const page = await queryTracks({ viewerId, limit, cursor, ...filters });
+    const storage = getAudioStorage();
+    const tracks = await Promise.all(
+      page.tracks.map(async (row) => {
+        const ps = row.audioSource === "ai" ? "ai" : row.audioSource === "imported" ? "imported" : "local_synth";
+        const playback = await resolveTrackPlayback({ audioSource: ps, audioStorageKey: row.audioStorageKey }, { storage, ttlSec: DEFAULT_SIGNED_URL_TTL_SEC });
+        return {
+          ...stripTrackSecrets(row),
+          audioUrl: (row as { audioUrl?: string | null }).audioUrl ?? playback.audioUrl,
+        };
+      })
+    );
     return NextResponse.json({
       ok: true,
-      tracks: page.tracks.map(stripTrackSecrets),
+      tracks,
       total: page.total,
       limit,
       nextCursor: page.nextCursor,
@@ -96,6 +83,10 @@ export async function POST(request: NextRequest) {
   }
 
   const data = parsed.data;
+  // Gate-1 rule: publishing requires an explicit preview confirmation.
+  if (data.previewConfirmed !== true) {
+    return NextResponse.json({ ok: false, error: "preview_required" }, { status: 400 });
+  }
   let audioFields: {
     audioStorageKey: string | null;
     audioSource: "local_synth" | "ai" | "imported";
@@ -110,6 +101,7 @@ export async function POST(request: NextRequest) {
     timedLyrics: GenerationTimedLyric[] | null;
   };
   let prompt = data.prompt ?? null;
+  let baseLyricSource: string | null = null;
 
   if (data.generationJobId) {
     if (data.sourceType !== "generated") {
@@ -130,6 +122,7 @@ export async function POST(request: NextRequest) {
       );
     }
     prompt = job.prompt;
+    baseLyricSource = job.lyricSource ?? (job.customLyrics ? "user" : "ai");
     audioFields = {
       audioStorageKey: job.audioStorageKey,
       audioSource: "ai",
@@ -144,11 +137,15 @@ export async function POST(request: NextRequest) {
       timedLyrics: job.timedLyrics ?? null,
     };
   } else if (data.sourceType === "imported") {
+    // Imported audio is never uploaded, persisted or redistributed.
+    // Publishing an imported draft stores a deterministic local-synth arrangement
+    // at the same BPM (30–60s instrumental), truthfully labeled as local synthesis.
+    const arrangementMs = Math.round(Math.min(60, Math.max(30, (data.audioDurationMs || 48_000) / 1000)) * 1000);
     audioFields = {
       audioStorageKey: null,
-      audioSource: "imported",
-      audioDurationMs: data.audioDurationMs ?? 48_000,
-      audioFormat: "mp3",
+      audioSource: "local_synth",
+      audioDurationMs: arrangementMs,
+      audioFormat: "wav",
       audioSizeBytes: null,
       aiProvider: null,
       aiModel: null,
@@ -173,6 +170,24 @@ export async function POST(request: NextRequest) {
     };
   }
 
+  const lyricResolution = resolvePublishLyrics({
+    hasVocals: audioFields.hasVocals,
+    baseLyrics: audioFields.lyrics,
+    baseTimedLyrics: audioFields.timedLyrics,
+    baseLyricSource,
+    overrideLyrics: data.lyrics,
+    lyricEdited: data.lyricEdited,
+    durationMs: audioFields.audioDurationMs,
+  });
+  if (!lyricResolution.ok) {
+    return NextResponse.json({ ok: false, error: lyricResolution.error }, { status: 400 });
+  }
+
+  const rawTags =
+    data.sourceType === "imported" && audioFields.audioSource === "local_synth"
+      ? Array.from(new Set(["本地改编", ...data.tags.filter((tag) => tag !== "外部导入" && tag !== "导入")])).slice(0, 6)
+      : data.tags;
+
   try {
     const track = await createTrack({
       userId: auth.user.id,
@@ -180,13 +195,14 @@ export async function POST(request: NextRequest) {
       artist: data.artist || auth.user.name || "匿名霓虹",
       bpm: data.bpm,
       difficulty: data.difficulty,
-      tags: withTruthfulSourceTag(data.tags, audioFields.audioSource),
+      tags: withTruthfulSourceTag(rawTags, audioFields.audioSource),
       prompt,
       sourceType: data.sourceType,
-      coverSeed: data.coverSeed,
-      chartSeed: data.chartSeed,
+      coverSeed: normalizePublishSeed(data.coverSeed),
+      chartSeed: normalizePublishSeed(data.chartSeed),
       templateId: data.templateId,
       ...audioFields,
+      ...lyricResolution.value,
     });
     return NextResponse.json({ ok: true, track: stripTrackSecrets(track) }, { status: 201 });
   } catch (err) {

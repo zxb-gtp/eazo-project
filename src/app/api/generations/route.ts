@@ -6,10 +6,12 @@ import {
   runThrottledGenerationSweep,
 } from "@/lib/music/generation-runtime";
 import { GenerationServiceError } from "@/lib/music/generation-service";
+import { CUSTOM_LYRICS_MAX_INPUT_CHARS } from "@/lib/music/user-lyrics";
 
 const createGenerationSchema = z.object({
   prompt: z.string().trim().min(1).max(500),
   makeInstrumental: z.boolean().default(true),
+  customLyrics: z.string().max(CUSTOM_LYRICS_MAX_INPUT_CHARS).optional(),
   clientRequestId: z.string().trim().min(8).max(128).optional(),
 });
 
@@ -38,6 +40,7 @@ export async function POST(request: NextRequest) {
       userId: auth.user.id,
       prompt: parsed.data.prompt,
       makeInstrumental: parsed.data.makeInstrumental,
+      customLyrics: parsed.data.customLyrics,
       clientRequestId: parsed.data.clientRequestId,
     });
     // Fallback for hosts without sub-daily cron: advance active jobs off the

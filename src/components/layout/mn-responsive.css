@@ -1,0 +1,25 @@
+/* 自动提取自参考蓝本 <style>，仅加 .mn-root 作用域与 mn- 关键帧前缀，规则顺序与 Demo 完全一致。 */
+/* ===== Responsive ===== */
+@media (max-width:1080px){
+.mn-root .stage { gap:34px;padding:16px 20px }
+.mn-root .intro { width:min(360px,34vw) }
+.mn-root .intro h2 { font-size:50px }
+.mn-root .intro .lead { font-size:13px }
+}
+@media (max-width:900px){
+.mn-root .intro { display:none }
+.mn-root .stage { padding:0;gap:0;min-height:100dvh;display:block }
+.mn-root .phone { width:100vw;height:100dvh;max-height:none;min-height:0;border-radius:0;border:0;box-shadow:none }
+.mn-root .phone::before { display:none }
+.mn-root .statusbar { padding-top:8px;height:30px }
+.mn-root .bg-glow { opacity:.25 }
+}
+@media (max-width:380px){
+.mn-root .app-body { padding-left:12px;padding-right:12px }
+.mn-root h1 { font-size:28px }
+.mn-root .track-card .cover { width:84px;flex-basis:84px;min-height:128px }
+.mn-root .track-card { gap:10px }
+.mn-root .card-actions { gap:3px }
+.mn-root .mini-btn { padding:0 6px }
+.mn-root .stat-card b { font-size:17px }
+}

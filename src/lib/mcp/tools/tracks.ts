@@ -95,7 +95,7 @@ export const LIST_TRACKS_INPUT_SCHEMA = {
   bpm: z
     .enum(["all", "low", "mid", "high"])
     .default("all")
-    .describe("BPM 区间：all 全部（默认）/ low <100 / mid 100-139 / high ≥140"),
+    .describe("BPM 区间：all 全部（默认）/ low ≤105 / mid 106-125 / high ≥126"),
   q: z
     .string()
     .trim()

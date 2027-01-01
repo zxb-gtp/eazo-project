@@ -4,6 +4,13 @@ import type { Track } from "@/lib/db/schema/tracks";
 import type { ReportReason } from "@/lib/moderation/moderation";
 import type { FeedFilters } from "@/lib/community/filter-tracks";
 import { feedQueryString } from "@/lib/community/feed-query";
+import type {
+  FollowAuthorResult,
+  TrackCommentItem,
+  TrackCommentListPage,
+} from "@/lib/tracks/social";
+
+export type { FollowAuthorResult, TrackCommentItem, TrackCommentListPage };
 
 export interface PublishTrackInput {
   title: string;
@@ -18,6 +25,14 @@ export interface PublishTrackInput {
   templateId: string;
   audioDurationMs?: number;
   generationJobId?: string;
+  /**
+   * Edited lyrics from the result card (`\n`-separated, up to 8 lines). Only for
+   * vocal AI tracks; omit to use the generation job's lyrics. Empty override on
+   * a vocal track rejects with `lyrics_required`.
+   */
+  lyrics?: string | null;
+  lyricEdited?: boolean;
+  previewConfirmed?: boolean;
 }
 
 export interface FetchTracksPageOptions {
@@ -26,8 +41,15 @@ export interface FetchTracksPageOptions {
   cursor?: string | null;
 }
 
+export type TrackWithPlayback = TrackWithLike & {
+  audioUrl?: string | null;
+  coverUrl?: string | null;
+  followingAuthor?: boolean;
+  reported?: boolean;
+};
+
 export interface TracksPage {
-  tracks: TrackWithLike[];
+  tracks: TrackWithPlayback[];
   /** Total visible tracks matching the filters (may exceed `tracks.length`). */
   total: number;
   /** Keyset cursor for the next page, null when there are no more pages. */
@@ -42,7 +64,7 @@ export async function fetchTracksPage(opts: FetchTracksPageOptions = {}): Promis
   if (!res.ok) throw new Error("feed_unavailable");
   const body = (await res.json()) as {
     ok: boolean;
-    tracks: TrackWithLike[];
+    tracks: TrackWithPlayback[];
     total?: number;
     nextCursor?: string | null;
     hasMore?: boolean;
@@ -55,9 +77,22 @@ export async function fetchTracksPage(opts: FetchTracksPageOptions = {}): Promis
   };
 }
 
-/** Fetches the newest tracks (kept for callers that only need the list, e.g. remix preload). */
-export async function fetchTracks(limit = 50): Promise<TrackWithLike[]> {
+/** Fetches the newest tracks (kept for callers that only need the list). */
+export async function fetchTracks(limit = 50): Promise<TrackWithPlayback[]> {
   return (await fetchTracksPage({ limit })).tracks;
+}
+
+/**
+ * Fetches one track by exact id (`GET /api/tracks/[id]`). Works for any visible
+ * track regardless of feed page depth and for the owner's own hidden tracks;
+ * returns `null` when the track does not exist or is not visible to the viewer.
+ */
+export async function fetchTrackById(id: string): Promise<TrackWithPlayback | null> {
+  const res = await request(`/api/tracks/${encodeURIComponent(id)}`, { method: "GET" });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error("track_unavailable");
+  const body = (await res.json()) as { ok: boolean; track: TrackWithPlayback };
+  return body.track;
 }
 
 export async function publishTrack(input: PublishTrackInput): Promise<Track> {
@@ -126,4 +161,134 @@ export async function reportTrack(
   if (res.status === 401) throw new Error("sign_in_required");
   if (!res.ok) throw new Error(body?.error ?? "report_failed");
   return { duplicate: Boolean(body?.duplicate), reportId: body?.report?.id };
+}
+
+export interface FetchTrackCommentsOptions {
+  limit?: number;
+  offset?: number;
+}
+
+/** Lists real persisted comments on a visible track (public; `mine` set when signed in). */
+export async function fetchTrackComments(
+  trackId: string,
+  opts: FetchTrackCommentsOptions = {}
+): Promise<TrackCommentListPage> {
+  const qs = new URLSearchParams();
+  if (opts.limit !== undefined) qs.set("limit", String(opts.limit));
+  if (opts.offset !== undefined) qs.set("offset", String(opts.offset));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  const res = await request(
+    `/api/tracks/${encodeURIComponent(trackId)}/comments${suffix}`,
+    { method: "GET" }
+  );
+  const body = (await res.json().catch(() => null)) as {
+    error?: string;
+    comments?: TrackCommentItem[];
+    total?: number;
+    limit?: number;
+    offset?: number;
+    hasMore?: boolean;
+  } | null;
+  if (!res.ok || !body?.comments) {
+    throw new Error(body?.error ?? "comments_unavailable");
+  }
+  const items = body.comments;
+  return {
+    items,
+    total: body.total ?? items.length,
+    limit: body.limit ?? items.length,
+    offset: body.offset ?? opts.offset ?? 0,
+    hasMore: Boolean(body.hasMore),
+  };
+}
+
+/**
+ * Posts a comment to a visible track. Throws `Error(code)` with codes:
+ * `sign_in_required`, `invalid_comment`, `comment_too_long`,
+ * `comment_rate_limited`, `track_not_found`.
+ */
+export async function createTrackComment(
+  trackId: string,
+  text: string
+): Promise<TrackCommentItem> {
+  const res = await request(`/api/tracks/${encodeURIComponent(trackId)}/comments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content: text }),
+  });
+  const body = (await res.json().catch(() => null)) as {
+    error?: string;
+    comment?: TrackCommentItem;
+  } | null;
+  if (res.status === 401) throw new Error("sign_in_required");
+  if (!res.ok || !body?.comment) throw new Error(body?.error ?? "comment_failed");
+  return body.comment;
+}
+
+/**
+ * Sets or toggles follow on a track's author (`follow` omitted = atomic toggle).
+ * Throws `Error(code)` with `sign_in_required`, `cannot_follow_self`, `track_not_found`.
+ */
+export async function setTrackFollow(
+  trackId: string,
+  follow?: boolean
+): Promise<FollowAuthorResult> {
+  const res = await request(`/api/tracks/${encodeURIComponent(trackId)}/follow`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(follow === undefined ? {} : { follow }),
+  });
+  const body = (await res.json().catch(() => null)) as
+    | (Partial<FollowAuthorResult> & { error?: string })
+    | null;
+  if (res.status === 401) throw new Error("sign_in_required");
+  if (!res.ok || typeof body?.followed !== "boolean") {
+    throw new Error(body?.error ?? "follow_failed");
+  }
+  return {
+    followed: body.followed,
+    authorId: body.authorId ?? "",
+    trackArtist: body.trackArtist ?? "",
+    changed: Boolean(body.changed),
+  };
+}
+
+/** Convenience wrapper for toggling author follow from a track id. */
+export function toggleTrackFollow(trackId: string): Promise<FollowAuthorResult> {
+  return setTrackFollow(trackId);
+}
+
+/** Returns author `userId`s followed by the signed-in viewer (for hydrating follow UI). */
+export async function fetchMyFollows(): Promise<string[]> {
+  const res = await request("/api/me/follows", { method: "GET" });
+  if (res.status === 401) throw new Error("sign_in_required");
+  if (!res.ok) throw new Error("follows_unavailable");
+  const body = (await res.json()) as { ok: boolean; authorIds?: string[] };
+  return body.authorIds ?? [];
+}
+
+export interface MyTracksWithStats {
+  tracks: TrackWithPlayback[];
+  stats: { tracks: number; likes: number; plays: number };
+}
+
+/** Fetches the user's tracks plus unbounded aggregate stats (not capped at 100 rows). */
+export async function fetchMyTracksWithStats(): Promise<MyTracksWithStats> {
+  const res = await request("/api/me/tracks", { method: "GET" });
+  if (res.status === 401) throw new Error("sign_in_required");
+  if (!res.ok) throw new Error("tracks_unavailable");
+  const body = (await res.json()) as {
+    ok: boolean;
+    tracks: TrackWithPlayback[];
+    stats?: { tracks: number; likes: number; plays: number };
+  };
+  const tracks = body.tracks ?? [];
+  return {
+    tracks,
+    stats: body.stats ?? {
+      tracks: tracks.length,
+      likes: tracks.reduce((sum, t) => sum + (t.likesCount ?? 0), 0),
+      plays: tracks.reduce((sum, t) => sum + (t.playsCount ?? 0), 0),
+    },
+  };
 }

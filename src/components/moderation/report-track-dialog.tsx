@@ -1,196 +1,191 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
-import { Flag, Loader2, X } from "lucide-react";
-import { reportTrack } from "@/lib/api";
-import {
-  REPORT_DETAIL_MAX_LENGTH,
-  REPORT_REASONS,
-  type ReportReason,
-} from "@/lib/moderation/moderation";
+import { auth } from "@eazo/sdk";
+import { useEazo } from "@eazo/sdk/react";
+import { SheetPortal } from "@/components/layout/sheet-portal";
+import { showDemoToast } from "@/components/layout/demo-toast";
+import { reportTrack } from "@/lib/api/tracks";
+import type { ReportReason } from "@/lib/moderation/moderation";
+import type { DemoTrack } from "@/lib/tracks/demo-track";
+import { coverVariant } from "@/lib/ui/demo-format";
+
+const REPORT_REASON_VALUES: ReportReason[] = [
+  "sexual",
+  "violence",
+  "hate",
+  "illegal",
+  "copyright",
+  "privacy",
+  "spam",
+  "other",
+];
 
 interface ReportTrackDialogProps {
-  trackId: string;
-  trackTitle?: string;
+  track: Pick<DemoTrack, "id" | "title" | "coverSeed"> | null;
+  alreadyReported?: boolean;
   onClose: () => void;
-  onReported?: (reason: ReportReason) => void;
+  onReported: (trackId: string) => void;
 }
 
-/**
- * Content-report bottom sheet shared by the community feed and the play page.
- * Render it only while open (mount/unmount resets the form). Fits inside the
- * nearest `relative` phone-frame container via `absolute inset-0`.
- */
-export function ReportTrackDialog({
-  trackId,
-  trackTitle,
+/** Exact Demo #report-layer bottom sheet, connected to the real report API. */
+export function ReportTrackDialog({ track, alreadyReported, onClose, onReported }: ReportTrackDialogProps) {
+  if (!track) return null;
+  return (
+    <ReportSheetInner
+      key={track.id}
+      track={track}
+      alreadyReported={alreadyReported}
+      onClose={onClose}
+      onReported={onReported}
+    />
+  );
+}
+
+function ReportSheetInner({
+  track,
+  alreadyReported,
   onClose,
   onReported,
-}: ReportTrackDialogProps) {
+}: {
+  track: Pick<DemoTrack, "id" | "title" | "coverSeed">;
+  alreadyReported?: boolean;
+  onClose: () => void;
+  onReported: (trackId: string) => void;
+}) {
   const { t } = useTranslation();
-  const panelRef = useRef<HTMLDivElement>(null);
-  const [reason, setReason] = useState<ReportReason | null>(null);
+  const user = useEazo((s) => s.auth.user);
+  const [reason, setReason] = useState<ReportReason | "">("");
   const [detail, setDetail] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const { cv, mark } = coverVariant(track.coverSeed);
 
   useEffect(() => {
-    panelRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !submitting) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, submitting]);
 
-  const submit = async () => {
-    if (!reason || submitting) return;
+  async function submit() {
+    if (submitting) return;
+    if (!reason) {
+      showDemoToast(t("feed.reportNeedReason"));
+      return;
+    }
+    if (alreadyReported) {
+      onClose();
+      showDemoToast(t("feed.alreadyReported"));
+      return;
+    }
+    if (!user) {
+      showDemoToast(t("report.signInFirst"));
+      void auth.login().catch(() => undefined);
+      return;
+    }
     setSubmitting(true);
     try {
-      const result = await reportTrack(trackId, {
+      const result = await reportTrack(track.id, {
         reason,
-        detail: detail.trim() || undefined,
+        detail: detail.trim() ? detail.trim() : undefined,
       });
-      if (result.duplicate) toast.info(t("report.alreadyReported"));
-      else toast.success(t("report.success"));
-      onReported?.(reason);
+      onReported(track.id);
       onClose();
+      showDemoToast(result.duplicate ? t("feed.alreadyReported") : t("feed.reportSubmitted"));
     } catch (err) {
-      const code = err instanceof Error ? err.message : "";
-      if (code === "detail_too_long") toast.error(t("report.detailTooLong"));
-      else if (code === "sign_in_required") toast.info(t("common.signIn"));
-      else toast.error(t("report.failed"));
+      if (err instanceof Error && err.message === "sign_in_required") {
+        showDemoToast(t("report.signInFirst"));
+        void auth.login().catch(() => undefined);
+      } else {
+        showDemoToast(t("report.failed"));
+      }
     } finally {
       setSubmitting(false);
     }
-  };
+  }
 
   return (
-    <div className="absolute inset-0 z-50 flex items-end justify-center" data-el="report-overlay">
-      <button
-        type="button"
-        aria-label={t("common.close")}
-        onClick={onClose}
-        className="absolute inset-0 h-full w-full cursor-default"
-        style={{ background: "rgba(0,0,0,.72)" }}
-        data-el="report-backdrop"
-      />
+    <SheetPortal>
       <div
-        ref={panelRef}
-        tabIndex={-1}
+        className="sheet-layer"
+        id="report-layer"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="report-dialog-title"
-        className="relative flex max-h-[88%] w-full flex-col overflow-y-auto rounded-t-[24px] border border-b-0 px-5 pb-[calc(20px+env(safe-area-inset-bottom))] pt-5 outline-none"
-        style={{
-          background: "var(--surface)",
-          borderColor: "var(--line)",
-          boxShadow: "var(--shadow)",
-        }}
-        data-el="report-dialog"
+        aria-label={t("report.title")}
+        data-el="report-sheet"
+        onWheel={(e) => e.stopPropagation()}
       >
-        <div
-          className="mx-auto mb-4 h-1 w-10 shrink-0 rounded-full"
-          style={{ background: "var(--line)" }}
-          aria-hidden
-        />
-        <div className="flex items-start gap-3">
-          <span
-            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
-            style={{ background: "rgba(230,0,18,.12)", color: "var(--primary)" }}
-            aria-hidden
-          >
-            <Flag className="h-4 w-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h3
-              id="report-dialog-title"
-              className="text-[18px] font-bold leading-snug text-[var(--ink)]"
+        <div className="sheet-backdrop" data-close="report" data-el="report-backdrop" onClick={onClose}></div>
+        <div className="sheet">
+          <div className="sheet-handle"></div>
+          <div className="sheet-head">
+            <h2>{t("report.title")}</h2>
+            <button
+              type="button"
+              className="sheet-close"
+              data-close="report"
+              aria-label={t("feed.reportClose")}
+              onClick={onClose}
             >
-              {t("report.title")}
-            </h3>
-            <p className="mt-1 text-[12px] leading-snug text-[var(--muted)]">
-              {trackTitle ? t("report.subtitleFor", { title: trackTitle }) : t("report.subtitle")}
-            </p>
+              ✕
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t("common.close")}
-            className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--muted)]"
-            data-el="report-close"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <p className="mt-4 text-[12px] font-bold text-[var(--ink)]">{t("report.reasonLabel")}</p>
-        <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-label={t("report.reasonLabel")}>
-          {REPORT_REASONS.map((code) => {
-            const selected = reason === code;
-            return (
+          <div className="report-track" id="report-track">
+            <div className={`cover cv-${cv}`} id="report-cover">
+              <span className="cover-mark" id="report-cover-mark">{mark}</span>
+            </div>
+            <div><b id="report-track-title">{`《${track.title}》`}</b>{t("feed.reportHint")}</div>
+          </div>
+          <div className="reason-grid" id="report-reasons">
+            {REPORT_REASON_VALUES.map((value) => (
               <button
-                key={code}
+                key={value}
                 type="button"
-                aria-pressed={selected}
-                onClick={() => setReason(code)}
-                className="min-h-[44px] rounded-xl border px-3 text-[12px] font-bold transition-colors"
-                style={{
-                  borderColor: selected ? "var(--primary)" : "var(--line)",
-                  background: selected ? "rgba(230,0,18,.14)" : "var(--chip-bg)",
-                  color: selected ? "var(--ink)" : "var(--muted)",
-                }}
-                data-el={`report-reason-${code}`}
+                className={reason === value ? "reason-btn active" : "reason-btn"}
+                data-reason={value}
+                data-el={`report-reason-${value}`}
+                onClick={() => setReason(value)}
               >
-                {t(`report.reason.${code}`)}
+                {t(`report.reason.${value}`)}
               </button>
-            );
-          })}
-        </div>
-
-        <label className="mt-4 block text-[12px] font-bold text-[var(--ink)]" htmlFor="report-detail">
-          {t("report.detailLabel")}
-        </label>
-        <textarea
-          id="report-detail"
-          value={detail}
-          onChange={(e) => setDetail(e.target.value)}
-          maxLength={REPORT_DETAIL_MAX_LENGTH}
-          rows={3}
-          placeholder={t("report.detailPlaceholder")}
-          className="mt-2 w-full resize-none rounded-xl border px-3 py-2.5 text-[13px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
-          style={{ borderColor: "var(--line)", background: "var(--chip-bg)" }}
-          data-el="report-detail"
-        />
-        <span className="mt-1 self-end text-[10px] tabular-nums text-[var(--muted)]">
-          {t("report.counter", { n: detail.length })}
-        </span>
-
-        <div className="mt-4 flex gap-2.5">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            className="flex min-h-[44px] flex-1 items-center justify-center rounded-full border text-[13px] font-bold text-[var(--ink)] disabled:opacity-50"
-            style={{ borderColor: "var(--line)", background: "var(--chip-bg)" }}
-            data-el="report-cancel"
-          >
-            {t("common.cancel")}
-          </button>
-          <button
-            type="button"
-            onClick={() => void submit()}
-            disabled={!reason || submitting}
-            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full text-[13px] font-black text-white disabled:opacity-50"
-            style={{ background: "var(--grad)", boxShadow: "var(--shadow)" }}
-            data-el="report-submit"
-          >
-            {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-            {submitting ? t("report.submitting") : t("report.submit")}
-          </button>
+            ))}
+          </div>
+          <textarea
+            id="report-detail"
+            maxLength={500}
+            placeholder={t("feed.reportPlaceholder")}
+            data-el="report-detail"
+            value={detail}
+            onChange={(e) => setDetail(e.target.value.slice(0, 500))}
+          ></textarea>
+          <div className="field-head" style={{ marginTop: 4 }}>
+            <span></span>
+            <span id="report-count">{t("feed.reportCount", { count: detail.length })}</span>
+          </div>
+          <div className="sheet-actions">
+            <button
+              className="ghost-btn"
+              data-close="report"
+              type="button"
+              onClick={onClose}
+            >
+              {t("report.cancelBtn")}
+            </button>
+            <button
+              className="primary-btn"
+              id="report-submit"
+              type="button"
+              data-el="report-submit"
+              disabled={submitting}
+              onClick={() => void submit()}
+            >
+              {submitting ? t("report.submitting") : t("report.submit")}
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </SheetPortal>
   );
 }

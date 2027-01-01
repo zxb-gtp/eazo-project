@@ -1,6 +1,8 @@
 export const HAPPYSHRIMP_MODEL = "happyshrimp-2.0";
 export const HAPPYSHRIMP_REGION = "cn-beijing";
 export const HAPPYSHRIMP_PROMPT_MAX_CHARS = 500;
+/** Official input.lyrics max length is 5000 chars (independent of style prompt). */
+export const HAPPYSHRIMP_LYRICS_MAX_CHARS = 5000;
 export const HAPPYSHRIMP_TITLE_MAX_CHARS = 50;
 export const HAPPYSHRIMP_DEFAULT_DURATION_MIN_MS = 45_000;
 export const HAPPYSHRIMP_DEFAULT_DURATION_MAX_MS = 60_000;
@@ -11,6 +13,7 @@ export const HAPPYSHRIMP_MAX_ATTEMPTS = 2;
 const HAPPYSHRIMP_CREATE_PATH = "/api/v1/services/aigc/music-generation/music-synthesis";
 const HAPPYSHRIMP_TASKS_PATH = "/api/v1/tasks";
 const REQUEST_TIMEOUT_MS = 60_000;
+const CANCEL_TASK_TIMEOUT_MS = 10_000;
 const INSTRUMENTAL_DIRECTIVE = "纯音乐，全程无人声、无歌词。";
 
 export type HappyShrimpProviderStatus =
@@ -32,6 +35,8 @@ export type GenerationJobStatus =
 export type HappyShrimpEnv = {
   DASHSCOPE_API_KEY?: string;
   HAPPYSHRIMP_WORKSPACE_ID?: string;
+  /** Optional gateway override (self-hosted proxy / local contract tests). Defaults to official Beijing MaaS endpoint. */
+  HAPPYSHRIMP_BASE_URL?: string;
   HAPPYSHRIMP_ENABLED?: string;
   NODE_ENV?: string;
   EAZO_LOCAL_PREVIEW_MOCK?: string;
@@ -42,6 +47,8 @@ export type HappyShrimpEnv = {
 export type HappyShrimpConfig = {
   apiKey: string;
   workspaceId: string;
+  /** Optional override; omit to use `https://<workspaceId>.cn-beijing.maas.aliyuncs.com`. */
+  baseUrl?: string;
 };
 
 export type HappyShrimpCreateTaskInput = {
@@ -49,6 +56,8 @@ export type HappyShrimpCreateTaskInput = {
   makeInstrumental: boolean;
   title?: string;
   enableAigcWatermark?: boolean;
+  /** Native input.lyrics passthrough (official API does not rewrite custom lyrics). Vocal only. */
+  customLyrics?: string;
 };
 
 export type HappyShrimpCreateTaskResult = {
@@ -87,6 +96,8 @@ export type HappyShrimpTaskResult = {
 export type HappyShrimpClient = {
   createTask(input: HappyShrimpCreateTaskInput): Promise<HappyShrimpCreateTaskResult>;
   getTask(taskId: string): Promise<HappyShrimpTaskResult>;
+  /** Best-effort upstream cancel; only PENDING tasks are cancelable on Bailian. */
+  cancelTask?(taskId: string): Promise<void>;
 };
 
 export class HappyShrimpConfigError extends Error {
@@ -188,7 +199,12 @@ export function getHappyShrimpConfig(env: HappyShrimpEnv = process.env): HappySh
       "HAPPYSHRIMP_WORKSPACE_ID is missing or invalid"
     );
   }
-  return { apiKey, workspaceId };
+  const baseUrlOverride = (env.HAPPYSHRIMP_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  return {
+    apiKey,
+    workspaceId,
+    ...(baseUrlOverride ? { baseUrl: baseUrlOverride } : {}),
+  };
 }
 
 export function happyShrimpBaseUrl(workspaceId: string): string {
@@ -391,6 +407,19 @@ async function requestJson(
   return body;
 }
 
+function normalizeCustomLyrics(value?: string): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const trimmed = String(value).trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > HAPPYSHRIMP_LYRICS_MAX_CHARS) {
+    throw new HappyShrimpError({
+      code: "custom_lyrics_too_long",
+      message: `Custom lyrics must be at most ${HAPPYSHRIMP_LYRICS_MAX_CHARS} characters`,
+    });
+  }
+  return trimmed;
+}
+
 function normalizeTitle(title?: string): string | undefined {
   if (title === undefined) return undefined;
   const trimmed = title.trim();
@@ -426,7 +455,8 @@ export function createHappyShrimpClient(
   config: HappyShrimpConfig,
   fetchImpl: typeof fetch = fetch
 ): HappyShrimpClient {
-  const baseUrl = happyShrimpBaseUrl(config.workspaceId);
+  const override = config.baseUrl?.trim().replace(/\/+$/, "");
+  const baseUrl = override || happyShrimpBaseUrl(config.workspaceId);
   const authHeaders = {
     Authorization: `Bearer ${config.apiKey}`,
   };
@@ -435,11 +465,19 @@ export function createHappyShrimpClient(
     async createTask(input: HappyShrimpCreateTaskInput): Promise<HappyShrimpCreateTaskResult> {
       const prompt = buildHappyShrimpPrompt(input.prompt, input.makeInstrumental);
       const title = normalizeTitle(input.title);
+      const lyrics = normalizeCustomLyrics(input.customLyrics);
+      if (input.makeInstrumental && lyrics) {
+        throw new HappyShrimpError({
+          code: "custom_lyrics_instrumental",
+          message: "Instrumental generation cannot include custom lyrics",
+        });
+      }
       const payload = {
         model: HAPPYSHRIMP_MODEL,
         input: {
           prompt,
           ...(title ? { title } : {}),
+          ...(lyrics ? { lyrics } : {}),
         },
         parameters: {
           enable_aigc_watermark: input.enableAigcWatermark ?? true,
@@ -527,6 +565,27 @@ export function createHappyShrimpClient(
         refAudioCount: readNumber(usage?.ref_audio_count),
         requestId: readString(body.request_id),
       };
+    },
+
+    async cancelTask(taskId: string): Promise<void> {
+      const normalizedTaskId = taskId.trim();
+      if (!normalizedTaskId) {
+        throw new HappyShrimpError({
+          code: "invalid_task_id",
+          message: "Task id is required",
+        });
+      }
+      await requestJson(
+        fetchImpl,
+        `${baseUrl}${HAPPYSHRIMP_TASKS_PATH}/${encodeURIComponent(normalizedTaskId)}/cancel`,
+        {
+          method: "POST",
+          headers: authHeaders,
+          cache: "no-store",
+          signal: AbortSignal.timeout(CANCEL_TASK_TIMEOUT_MS),
+        },
+        "HappyShrimp task cancel failed"
+      );
     },
   };
 }

@@ -43,6 +43,13 @@
       "when": 1798696042401,
       "tag": "0005_provider_circuit_breaker",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798783310375,
+      "tag": "0006_wild_ares",
+      "breakpoints": true
     }
   ]
 }

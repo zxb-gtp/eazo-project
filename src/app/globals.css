@@ -15,9 +15,12 @@
   --color-neon-muted: var(--neon-muted);
   --color-neon-cyan: var(--neon-cyan);
   --color-neon-pink: var(--neon-pink);
+  --color-neon-violet: var(--neon-violet);
+  --color-neon-gold: var(--neon-gold);
   --color-neon-yellow: var(--neon-yellow);
   --color-neon-line: var(--neon-line);
   --color-neon-panel: var(--neon-panel);
+  --color-neon-surface: var(--surface);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -57,10 +60,12 @@
 }
 
 body {
-  /* B 方向字体族：HarmonyOS Sans 系统栈，数字使用 tabular-nums 工具类 */
-  font-family: "HarmonyOS Sans", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  /* 午夜霓虹字体栈：与参考 Demo 一致 */
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   /* Kill the ~300ms synthetic click delay on touch devices. */
   touch-action: manipulation;
+  background-color: var(--bg, #091115);
+  color: var(--ink, #f0efe4);
 }
 
 /* Prevent iOS WKWebView focus auto-zoom on form controls below the sm breakpoint.
@@ -151,59 +156,68 @@ body {
   --eazo-safe-area-bottom: max(34px, env(safe-area-inset-bottom, 0px));
 }
 
-/* ---- §5.1 Semantic token layer (selected direction: B 华为音乐深色沉浸风) ----
-   One owner per visual meaning; components consume these names only. The
-   shadcn oklch declarations above are preserved, and the B values below
-   override them at theme time so `bg-card` / `bg-primary` / `border-border`
-   resolve to the same palette. `:root` carries the defaults, and
-   `data-theme="b"` makes the choice explicit and switchable. */
+/* ---- §5.1 Semantic token layer (Midnight Neon · 金琥珀 + 青灰深色体系) ----
+   Aligned with the interactive demo (app_17n0gqpvdp7, 63,587 build): deep
+   teal-black base #091115, amber #ffc857 / gold #e8a83b / steel-cyan #8fb6c2,
+   warm ivory ink. `:root` carries defaults and `[data-theme]` makes the theme explicit. */
 :root,
+[data-theme="neon"],
 [data-theme="b"] {
-  --bg: #0C0C0E;
-  --surface: #1C1C1F;
-  --card: #232326;
-  --primary: #E60012;
-  --accent: #FFC940;
-  --grad: linear-gradient(135deg, #E60012, #FF4D5E);
-  --ink: #FFFFFF;
-  --muted: #A0A0A8;
-  --line: rgba(255, 255, 255, .10);
-  --success: #3DD598;
-  --like: #E60012;
-  --r-card: 22px;
+  --bg: #091115;
+  --panel: #142129;
+  --surface: #192a33;
+  --card: #142129;
+  --primary: #ffc857;
+  --violet: #e8a83b;
+  --cyan: #8fb6c2;
+  --gold: #ffc857;
+  --amber: #ffc857;
+  --accent: #8fb6c2;
+  --grad: linear-gradient(135deg, #ffc857 0%, #e8a83b 52%, #8fb6c2 100%);
+  --grad-soft: linear-gradient(135deg, rgba(255, 200, 87, .2), rgba(232, 168, 59, .2), rgba(143, 182, 194, .16));
+  --ink: #f0efe4;
+  --muted: #9db0b4;
+  --muted-2: #6e848a;
+  --line: rgba(255, 255, 255, .09);
+  --line-strong: rgba(255, 255, 255, .16);
+  --success: #8fb6c2;
+  --like: #ffc857;
+  --danger: #ff5d73;
+  --r-card: 20px;
   --r-btn: 999px;
-  --r-input: 20px;
-  --shadow: 0 20px 60px rgba(0, 0, 0, .6), 0 0 40px rgba(230, 0, 18, .18);
-  --chip-bg: #2A2A2E;
-  --panel: rgba(255, 255, 255, .06);
+  --r-input: 14px;
+  --shadow: 0 20px 56px rgba(0, 0, 0, .55), 0 0 44px rgba(255, 200, 87, .10);
+  --chip-bg: #192a33;
+  --panel-grad: linear-gradient(158deg, rgba(25, 42, 51, .90), rgba(14, 26, 32, .92));
 
-  /* shadcn oklch token alignment (originals kept in the blocks above) */
-  --background: #0C0C0E;
-  --foreground: #FFFFFF;
-  --card-foreground: #FFFFFF;
-  --popover: #1C1C1F;
-  --popover-foreground: #FFFFFF;
-  --primary-foreground: #FFFFFF;
-  --secondary: #2A2A2E;
-  --secondary-foreground: #FFFFFF;
-  /* --muted is the semantic text-secondary (#A0A0A8), so shadcn surface
-     utilities use --chip-bg / --card instead of bg-muted. */
-  --muted-foreground: #A0A0A8;
-  --accent-foreground: #0C0C0E;
-  --destructive: #E60012;
-  --border: rgba(255, 255, 255, .10);
-  --input: rgba(255, 255, 255, .10);
-  --ring: #E60012;
-  --radius: 0.75rem;
+  /* shadcn token alignment */
+  --background: #091115;
+  --foreground: #f0efe4;
+  --card-foreground: #f0efe4;
+  --popover: #142129;
+  --popover-foreground: #f0efe4;
+  --primary-foreground: #1b1503;
+  --secondary: #192a33;
+  --secondary-foreground: #f0efe4;
+  /* --muted is the semantic secondary TEXT color; surfaces use --chip-bg / --card / --surface. */
+  --muted-foreground: #9db0b4;
+  --accent-foreground: #0b1519;
+  --destructive: #ff5d73;
+  --border: rgba(255, 255, 255, .09);
+  --input: rgba(255, 255, 255, .16);
+  --ring: #ffc857;
+  --radius: 0.875rem;
 
-  /* Compatibility aliases: untouched components keep resolving. */
+  /* Compatibility aliases */
   --neon-bg: var(--bg);
   --neon-ink: var(--ink);
   --neon-muted: var(--muted);
-  --neon-cyan: var(--primary);
-  --neon-pink: var(--accent);
-  --neon-yellow: var(--accent);
-  --neon-green: var(--success);
+  --neon-cyan: #8fb6c2;
+  --neon-pink: #ffc857;
+  --neon-violet: #e8a83b;
+  --neon-gold: #ffc857;
+  --neon-yellow: #ffc857;
+  --neon-green: #8fb6c2;
   --neon-line: var(--line);
   --neon-panel: var(--panel);
 }
@@ -235,7 +249,7 @@ body {
 @keyframes cta-breathe {
   50% {
     filter: brightness(1.08);
-    box-shadow: 0 0 46px rgba(230, 0, 18, 0.45);
+    box-shadow: 0 0 46px rgba(255, 61, 154, 0.45);
   }
 }
 
@@ -319,39 +333,119 @@ body {
 }
 
 @layer utilities {
-  /* B: 红 / 暖金演出灯，去掉青粉色调 */
   .neon-glow-cyan {
-    text-shadow: 0 0 18px rgba(230, 0, 18, 0.55);
+    text-shadow: 0 0 18px rgba(45, 226, 230, 0.5);
   }
   .neon-glow-pink {
-    text-shadow: 0 0 28px rgba(230, 0, 18, 0.45);
+    text-shadow: 0 0 28px rgba(255, 61, 154, 0.5);
   }
   .neon-glow-yellow {
-    text-shadow: 0 0 22px rgba(255, 201, 64, 0.55);
+    text-shadow: 0 0 22px rgba(255, 181, 71, 0.5);
   }
   .neon-glass {
-    background: rgba(12, 12, 14, 0.72);
-    backdrop-filter: blur(22px);
-    -webkit-backdrop-filter: blur(22px);
+    background: rgba(13, 10, 28, 0.78);
+    backdrop-filter: blur(20px) saturate(140%);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
   }
+  /* Glass card with inner top highlight + outer shadow (ref: Gitee bfx-asteria glass technique) */
   .neon-panel {
-    background: linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.06),
-      rgba(255, 255, 255, 0.02)
-    );
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
+    background: var(--panel-grad);
+    border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--shadow);
+    backdrop-filter: blur(18px) saturate(135%);
+    -webkit-backdrop-filter: blur(18px) saturate(135%);
   }
   .neon-border {
     border: 1px solid var(--line);
   }
+  .neon-grad-text {
+    background: var(--grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .neon-grad-soft-text {
+    background: var(--grad-soft);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .neon-cta {
+    background: var(--grad);
+    color: #160819;
+    box-shadow: 0 10px 30px rgba(255, 61, 154, 0.28), 0 4px 20px rgba(45, 226, 230, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+    transition: transform 0.2s ease, filter 0.2s ease, box-shadow 0.2s ease;
+  }
+  .neon-cta:hover:not(:disabled) {
+    filter: brightness(1.06);
+    box-shadow: 0 14px 36px rgba(255, 61, 154, 0.36), 0 6px 26px rgba(45, 226, 230, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  }
+  .neon-cta:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .neon-cta:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+  .neon-btn-ghost {
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+  }
+  .neon-btn-ghost:hover:not(:disabled) {
+    background: rgba(255, 61, 154, 0.1);
+    border-color: rgba(255, 61, 154, 0.38);
+  }
+  .neon-btn-ghost:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  /* Ambient aurora backdrop + masked grid + film grain (ref: Gitee bfx-asteria aurora/grain layers) */
+  .neon-aurora {
+    background-image:
+      radial-gradient(620px 480px at 10% 6%, rgba(255, 61, 154, 0.20), transparent 66%),
+      radial-gradient(680px 560px at 92% 18%, rgba(139, 92, 246, 0.22), transparent 68%),
+      radial-gradient(560px 520px at 58% 96%, rgba(45, 226, 230, 0.13), transparent 66%);
+  }
+  .neon-grid-mask {
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+    background-size: 44px 44px;
+    -webkit-mask-image: radial-gradient(ellipse at 50% 32%, #000 15%, transparent 76%);
+    mask-image: radial-gradient(ellipse at 50% 32%, #000 15%, transparent 76%);
+  }
+  .neon-grain {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+    opacity: 0.04;
+  }
   .animate-neon-rise {
     animation: neon-rise 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .neon-sheet-up {
+    animation: neon-sheet-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
   .vinyl-disc {
     animation: vinyl-spin 12s linear infinite;
     transform-origin: 50% 50%;
+  }
+  .spin-slow {
+    animation: vinyl-spin 16s linear infinite;
+  }
+  .neon-skeleton {
+    position: relative;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.05);
+  }
+  .neon-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+    transform: translateX(-100%);
+    animation: neon-shimmer 1.5s ease-in-out infinite;
   }
   .scroll-edge-fade {
     -webkit-mask-image: linear-gradient(
@@ -378,18 +472,52 @@ body {
   }
 }
 
+@keyframes neon-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes neon-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes eq-bar {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
 /* reduced-motion 白名单降级：只停装饰性动画，Stage 内功能性音符动画
    （chart-note-fall 游玩音符、neon-judge、下落音符）不套用 .neon-decorative，
-   因此保持可判定。黑胶降级为静态唱片。 */
+   因此保持可判定。黑胶与骨架屏扫光降级为静态。 */
 @media (prefers-reduced-motion: reduce) {
   .neon-decorative,
   .neon-decorative::before,
   .neon-decorative::after,
-  .animate-neon-rise {
+  .animate-neon-rise,
+  .neon-sheet-up,
+  .spin-slow,
+  .neon-skeleton::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+  .neon-skeleton::after {
+    display: none;
+  }
+  .spin-slow,
   .vinyl-disc {
     animation: none !important;
     transform: none !important;

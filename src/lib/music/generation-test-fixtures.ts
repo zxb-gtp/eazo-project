@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type { GenerationJob } from "../db/schema/generation-jobs";
+import type {
+  GenerationJob,
+  GenerationJobStatus,
+} from "../db/schema/generation-jobs";
 import {
   GenerationService,
   type AbandonGenerationOutcome,
+  type CancelGenerationStoreOptions,
+  type CancelGenerationStoreOutcome,
   type GenerationRuntimeConfig,
   type GenerationStore,
   type NewGenerationJob,
@@ -105,6 +110,8 @@ export class MemoryStore implements GenerationStore {
       audioSizeBytes: data.audioSizeBytes ?? null,
       lyrics: data.lyrics ?? null,
       timedLyrics: data.timedLyrics ?? null,
+      customLyrics: data.customLyrics ?? null,
+      lyricSource: data.lyricSource ?? null,
       durationRetryCount: data.durationRetryCount ?? 0,
       errorCode: data.errorCode ?? null,
       errorMessage: data.errorMessage ?? null,
@@ -212,6 +219,173 @@ export class MemoryStore implements GenerationStore {
     return next;
   }
 
+  async updateIfStatus(
+    id: string,
+    expectedStatuses: readonly GenerationJobStatus[],
+    patch: Partial<NewGenerationJob>
+  ): Promise<GenerationJob | undefined> {
+    const current = this.jobs.get(id);
+    if (!current || !expectedStatuses.includes(current.status as (typeof expectedStatuses)[number]))
+      return undefined;
+    const next = {
+      ...current,
+      ...patch,
+      updatedAt: patch.updatedAt ?? new Date(),
+    } as GenerationJob;
+    this.jobs.set(id, next);
+    return next;
+  }
+
+  async claimDurationRetry(
+    id: string,
+    expectedRetryCount: number,
+    patch: Partial<NewGenerationJob>
+  ): Promise<GenerationJob | undefined> {
+    // Single-threaded critical section without await: atomic compare-and-swap semantics.
+    const current = this.jobs.get(id);
+    if (
+      !current ||
+      current.durationRetryCount !== expectedRetryCount ||
+      !["queued", "generating"].includes(current.status) ||
+      current.completedAt !== null
+    ) {
+      return undefined;
+    }
+    const next = {
+      ...current,
+      ...patch,
+      durationRetryCount: expectedRetryCount + 1,
+      updatedAt: patch.updatedAt ?? new Date(),
+    } as GenerationJob;
+    this.jobs.set(id, next);
+    return next;
+  }
+
+  async countProviderInFlight(excludeJobId?: string): Promise<number> {
+    let count = 0;
+    for (const job of this.jobs.values()) {
+      if (job.id === excludeJobId) continue;
+      if (job.status === "generating" && job.providerTaskId) count++;
+    }
+    return count;
+  }
+
+  async cancel(
+    userId: string,
+    target: { jobId?: string; clientRequestId?: string },
+    options: CancelGenerationStoreOptions
+  ): Promise<CancelGenerationStoreOutcome> {
+    // Synchronous critical section (no await before state mutation), matching
+    // the SQL advisory-lock transaction semantics.
+    const countCancels = () =>
+      [...this.jobs.values()].filter(
+        (j) =>
+          j.userId === userId &&
+          j.status === "canceled" &&
+          j.errorCode === options.userCanceledErrorCode &&
+          j.completedAt !== null &&
+          j.completedAt.getTime() >= options.since.getTime()
+      ).length;
+
+    let job: GenerationJob | undefined;
+    if (target.jobId) {
+      const candidate = this.jobs.get(target.jobId);
+      if (
+        !candidate ||
+        candidate.userId !== userId ||
+        (target.clientRequestId && candidate.clientRequestId !== target.clientRequestId)
+      ) {
+        return { outcome: "not_found" };
+      }
+      job = candidate;
+    } else if (target.clientRequestId) {
+      job = [...this.jobs.values()].find(
+        (j) => j.userId === userId && j.clientRequestId === target.clientRequestId
+      );
+    }
+
+    if (!job) {
+      const created: GenerationJob = {
+        id: randomUUID(),
+        userId,
+        clientRequestId: target.clientRequestId ?? null,
+        status: "canceled",
+        provider: "happyshrimp",
+        model: "happyshrimp-2.0",
+        providerRegion: "cn-beijing",
+        providerTaskId: null,
+        providerStatus: null,
+        prompt: "",
+        makeInstrumental: true,
+        aigcWatermarkEnabled: true,
+        requestedDurationMinMs: 45_000,
+        requestedDurationMaxMs: 60_000,
+        actualDurationMs: null,
+        attemptCount: 0,
+        audioStorageKey: null,
+        audioFormat: null,
+        audioSizeBytes: null,
+        lyrics: null,
+        timedLyrics: null,
+        customLyrics: null,
+        lyricSource: null,
+        durationRetryCount: 0,
+        errorCode: options.preCancelErrorCode,
+        errorMessage: options.message,
+        costEstimate: 0,
+        lastPolledAt: null,
+        consecutivePollFailures: 0,
+        resultAcknowledgedAt: options.now,
+        createdAt: options.now,
+        updatedAt: options.now,
+        completedAt: options.now,
+      };
+      this.jobs.set(created.id, created);
+      return {
+        outcome: "canceled",
+        job: created,
+        cancelsUsed: countCancels(),
+        preCanceled: true,
+      };
+    }
+
+    const cancelsUsed = countCancels();
+    if (job.status === "canceled") {
+      return {
+        outcome: "already_canceled",
+        job,
+        cancelsUsed,
+        preCanceled: job.errorCode === options.preCancelErrorCode,
+      };
+    }
+    if (job.status !== "queued" && job.status !== "generating") {
+      return { outcome: "not_cancelable", job };
+    }
+    const countsToday = job.createdAt.getTime() >= options.since.getTime();
+    if (
+      countsToday &&
+      (options.dailyCancelLimit <= 0 || cancelsUsed >= options.dailyCancelLimit)
+    ) {
+      return { outcome: "cancel_limit_reached", job, cancelsUsed };
+    }
+    const next: GenerationJob = {
+      ...job,
+      status: "canceled",
+      errorCode: options.userCanceledErrorCode,
+      errorMessage: options.message,
+      completedAt: options.now,
+      updatedAt: options.now,
+      resultAcknowledgedAt: options.now,
+    };
+    this.jobs.set(job.id, next);
+    return {
+      outcome: "canceled",
+      job: next,
+      cancelsUsed: cancelsUsed + (countsToday ? 1 : 0),
+      preCanceled: false,
+    };
+  }
+
   async listSweepable(limit: number): Promise<GenerationJob[]> {
     return [...this.jobs.values()]
       .filter((job) => job.status === "queued" || job.status === "generating")
@@ -279,6 +453,7 @@ export class FakeProvider implements HappyShrimpClient {
   createInputs: HappyShrimpCreateTaskInput[] = [];
   createOutcomes: CreateOutcome[] = [];
   getCalls: string[] = [];
+  cancelCalls: string[] = [];
   getTaskImpl: (taskId: string) => Promise<HappyShrimpTaskResult> = async (taskId) => ({
     taskId,
     status: "RUNNING",
@@ -300,6 +475,10 @@ export class FakeProvider implements HappyShrimpClient {
   async getTask(taskId: string): Promise<HappyShrimpTaskResult> {
     this.getCalls.push(taskId);
     return this.getTaskImpl(taskId);
+  }
+
+  async cancelTask(taskId: string): Promise<void> {
+    this.cancelCalls.push(taskId);
   }
 }
 
@@ -400,6 +579,7 @@ export function makeHarness(
       submitStaleMs: 120_000,
       sweepBatchSize: 20,
       sweepMinIntervalMs: 60_000,
+      dailyCancelLimit: 3,
       ...options.config,
     },
   });

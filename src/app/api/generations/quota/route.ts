@@ -24,6 +24,7 @@ export async function GET(request: NextRequest) {
         remaining: Math.max(0, config.dailyLimit - used),
       },
       abandon: { limit: config.dailyAbandonLimit },
+      cancel: { limit: config.dailyCancelLimit ?? config.dailyLimit },
       softTimeoutMs: config.softTimeoutMs,
     });
   } catch (error) {

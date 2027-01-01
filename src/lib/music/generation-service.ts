@@ -27,6 +27,13 @@ import {
 } from "./audio-storage";
 import { parseAudioDurationMs, type AudioFormat } from "./audio-duration";
 import { sanitizeLyrics, sanitizeTimedLyrics } from "./lyrics";
+import {
+  CUSTOM_LYRICS_MAX_INPUT_CHARS,
+  buildUserLyricsInput,
+  parseUserLyricsLines,
+  resolveCustomLyricResult,
+} from "./user-lyrics";
+import { buildDurationRetryPrompt, buildInitialDurationPrompt } from "./duration-prompt";
 import { SignedUrlCache } from "./signed-url-cache";
 import { ProviderCircuitBreaker, type CircuitBreaker } from "./provider-circuit-breaker";
 import {
@@ -57,11 +64,48 @@ export type ReserveGenerationOutcome =
  */
 export const ABANDONED_UNCERTAIN_ERROR_CODE = "USER_ABANDONED_UNCERTAIN";
 
+/**
+ * Error codes stamped on `canceled` jobs for user-initiated cancellation:
+ * - `USER_CANCELED`: cancels an active (`queued`/`generating`) row and refunds
+ *   today's quota (counted for `GENERATION_DAILY_CANCEL_LIMIT` via `completedAt`).
+ * - `USER_CANCELED_PRE_SUBMIT`: pre-reservation tombstone inserted when cancel
+ *   by `clientRequestId` arrives before the create reservation commits; blocks
+ *   the later `reserve` from calling the paid provider and never held quota.
+ */
+export const USER_CANCELED_ERROR_CODE = "USER_CANCELED";
+export const PRE_CANCELED_ERROR_CODE = "USER_CANCELED_PRE_SUBMIT";
+
 export type AbandonGenerationOutcome =
   | { outcome: "abandoned"; job: GenerationJob; abandonsUsed: number }
   | { outcome: "already_abandoned"; job: GenerationJob; abandonsUsed: number }
   | { outcome: "abandon_limit_reached"; job: GenerationJob; abandonsUsed: number }
   | { outcome: "not_abandonable"; job: GenerationJob }
+  | { outcome: "not_found" };
+
+export interface CancelGenerationStoreOptions {
+  since: Date;
+  dailyCancelLimit: number;
+  now: Date;
+  userCanceledErrorCode: string;
+  preCancelErrorCode: string;
+  message: string;
+}
+
+export type CancelGenerationStoreOutcome =
+  | {
+      outcome: "canceled";
+      job: GenerationJob;
+      cancelsUsed: number;
+      preCanceled: boolean;
+    }
+  | {
+      outcome: "already_canceled";
+      job: GenerationJob;
+      cancelsUsed: number;
+      preCanceled: boolean;
+    }
+  | { outcome: "cancel_limit_reached"; job: GenerationJob; cancelsUsed: number }
+  | { outcome: "not_cancelable"; job: GenerationJob }
   | { outcome: "not_found" };
 
 export interface GenerationStore {
@@ -103,6 +147,32 @@ export interface GenerationStore {
   ): Promise<AbandonGenerationOutcome>;
   create(data: NewGenerationJob): Promise<GenerationJob>;
   update(id: string, patch: Partial<NewGenerationJob>): Promise<GenerationJob | undefined>;
+  /**
+   * Atomic conditional update: only writes `patch` when the current row status
+   * is in `expectedStatuses`. Returns undefined when the row was concurrently
+   * moved out of those statuses (e.g. owner canceled mid-poll) so callers never
+   * overwrite a terminal state.
+   */
+  updateIfStatus(
+    id: string,
+    expectedStatuses: readonly GenerationJobStatus[],
+    patch: Partial<NewGenerationJob>
+  ): Promise<GenerationJob | undefined>;
+  /**
+   * Atomically cancels an owner-scoped active (`queued`/`generating`) job under
+   * the SAME per-user serialization lock as `reserve` and `abandon`, moving it
+   * to `canceled` (releasing quota and active concurrency). Only jobs created
+   * since `since` consume the daily cancel-refund budget. When only
+   * `clientRequestId` is given and no row exists yet, inserts a pre-canceled
+   * tombstone (`preCancelErrorCode`) so a subsequent `reserve` with that key
+   * reuses it without calling the paid provider. Already-`canceled` rows are
+   * idempotent and never spend refund budget.
+   */
+  cancel(
+    userId: string,
+    target: { jobId?: string; clientRequestId?: string },
+    options: CancelGenerationStoreOptions
+  ): Promise<CancelGenerationStoreOutcome>;
   /** Active jobs (`queued` / `generating`) the sweeper may advance, oldest first. */
   listSweepable(limit: number): Promise<GenerationJob[]>;
   /** Completed (succeeded/failed/canceled) jobs whose result the owner has not acknowledged. */
@@ -111,6 +181,18 @@ export interface GenerationStore {
   acknowledgeResults(userId: string, jobIds: string[], acknowledgedAt: Date): Promise<number>;
   /** Optional: aggregate jobs created since `since` for daily cost alerting. */
   costSummarySince?(since: Date): Promise<GenerationCostAggregate>;
+  /**
+   * Atomic CAS that increments `durationRetryCount` from `expectedRetryCount` to `+1`
+   * only while the job is still active (`queued`/`generating`, not completed).
+   * Ensures concurrent polls can never submit duplicate paid duration-retry tasks.
+   */
+  claimDurationRetry?(
+    id: string,
+    expectedRetryCount: number,
+    patch: Partial<NewGenerationJob>
+  ): Promise<GenerationJob | undefined>;
+  /** Counts active upstream-bound jobs (excluding `excludeJobId`) for global concurrency throttling. */
+  countProviderInFlight?(excludeJobId?: string): Promise<number>;
 }
 
 export class GenerationServiceError extends Error {
@@ -154,6 +236,18 @@ export interface GenerationRuntimeConfig {
   sweepMinIntervalMs: number;
   /** Max number of today's `uncertain` submissions a user may abandon to refund quota per day (0 disables). */
   dailyAbandonLimit: number;
+  /**
+   * Max number of today's active jobs a user may cancel to refund quota per day
+   * (default 3, 0 disables cancel-refund). Bounds paid create volume to at most
+   * `dailyLimit + dailyCancelLimit` per day even under create→cancel loops.
+   */
+  dailyCancelLimit?: number;
+  /** Max automatic paid duration re-submissions per job (default 1 per PRD US-1; 0 disables). */
+  maxDurationRetries?: number;
+  /** Max other upstream-bound jobs allowed before deferring a duration retry (default 4, below official limit 5). */
+  globalConcurrencyLimit?: number;
+  /** Append 45–60s target duration guidance to style prompt (default true). */
+  durationPromptEnabled?: boolean;
 }
 
 function readPositiveInt(
@@ -236,6 +330,10 @@ export function getGenerationRuntimeConfig(
       3_600_000
     ),
     dailyAbandonLimit: readPositiveInt(env.GENERATION_DAILY_ABANDON_LIMIT, 2, 0, 50),
+    dailyCancelLimit: readPositiveInt(env.GENERATION_DAILY_CANCEL_LIMIT, 3, 0, 50),
+    maxDurationRetries: readPositiveInt(env.GENERATION_DURATION_RETRY_MAX, 1, 0, 2),
+    globalConcurrencyLimit: readPositiveInt(env.GENERATION_GLOBAL_CONCURRENCY_LIMIT, 4, 1, 4),
+    durationPromptEnabled: env.GENERATION_DURATION_PROMPT_ENABLED !== "0",
   };
 }
 
@@ -331,6 +429,8 @@ export interface PublicGenerationJob {
   errorMessage: string | null;
   lyrics: string | null;
   timedLyrics: GenerationTimedLyric[] | null;
+  customLyrics: string | null;
+  lyricSource: "user" | "ai" | null;
   elapsedMs: number;
   softTimeoutReached: boolean;
   createdAt: string;
@@ -427,6 +527,7 @@ export class GenerationService {
     userId: string;
     prompt: string;
     makeInstrumental: boolean;
+    customLyrics?: string | null;
     clientRequestId?: string | null;
   }): Promise<{ job: GenerationJob; reused: boolean }> {
     const prompt = input.prompt.trim();
@@ -448,6 +549,38 @@ export class GenerationService {
         "clientRequestId must be at most 128 characters"
       );
     }
+    // Validate custom lyrics BEFORE reserving quota or calling the paid provider.
+    // Lyrics are sent via HappyShrimp native `input.lyrics` (independent of the 500-char style prompt budget).
+    let customLyricsText: string | null = null;
+    const providerPrompt = (this.config.durationPromptEnabled ?? true)
+      ? buildInitialDurationPrompt(prompt, HAPPYSHRIMP_DEFAULT_DURATION_MIN_MS, HAPPYSHRIMP_DEFAULT_DURATION_MAX_MS)
+      : prompt;
+    if (input.customLyrics !== undefined && input.customLyrics !== null) {
+      if (input.makeInstrumental) {
+        throw new GenerationServiceError(
+          "custom_lyrics_instrumental",
+          400,
+          "Instrumental generation cannot include custom lyrics"
+        );
+      }
+      if (input.customLyrics.length > CUSTOM_LYRICS_MAX_INPUT_CHARS) {
+        throw new GenerationServiceError(
+          "custom_lyrics_too_long",
+          400,
+          `Custom lyrics must be at most ${CUSTOM_LYRICS_MAX_INPUT_CHARS} characters`
+        );
+      }
+      const lines = parseUserLyricsLines(input.customLyrics);
+      if (lines.length === 0) {
+        throw new GenerationServiceError(
+          "custom_lyrics_empty",
+          400,
+          "Custom lyrics must contain at least one non-empty lyric line"
+        );
+      }
+      customLyricsText = buildUserLyricsInput(input.customLyrics);
+    }
+    const lyricSource = input.makeInstrumental ? null : customLyricsText ? "user" : "ai";
     if (!this.storage) {
       throw new GenerationServiceError(
         "storage_not_configured",
@@ -475,6 +608,8 @@ export class GenerationService {
         providerStatus: null,
         prompt,
         makeInstrumental: input.makeInstrumental,
+        customLyrics: customLyricsText,
+        lyricSource,
         aigcWatermarkEnabled: true,
         requestedDurationMinMs: HAPPYSHRIMP_DEFAULT_DURATION_MIN_MS,
         requestedDurationMaxMs: HAPPYSHRIMP_DEFAULT_DURATION_MAX_MS,
@@ -509,7 +644,7 @@ export class GenerationService {
     }
     const job = reserved.job;
 
-    const submitted = await this.submitCreateTask(prompt, input.makeInstrumental);
+    const submitted = await this.submitCreateTask(providerPrompt, input.makeInstrumental, customLyricsText);
     if (submitted.ok) {
       const providerStatus = submitted.status;
       const mapped = mapProviderStatusToJobStatus(providerStatus);
@@ -528,6 +663,16 @@ export class GenerationService {
         { notify: false }
       );
       void this.maybeNotifyDailyCostThreshold(nowMs);
+      if (updated.status === "canceled" && status !== "canceled") {
+        // Owner canceled while createTask was in flight: keep canceled state,
+        // record task id for audit and best-effort cancel the orphan task.
+        const withAudit = await this.recordOrphanProviderTaskAudit(job.id, {
+          providerTaskId: submitted.taskId,
+          providerStatus,
+          attemptCount: submitted.attempts,
+        });
+        return { job: withAudit ?? updated, reused: false };
+      }
       return { job: updated, reused: false };
     }
 
@@ -565,7 +710,8 @@ export class GenerationService {
 
   private async submitCreateTask(
     prompt: string,
-    makeInstrumental: boolean
+    makeInstrumental: boolean,
+    customLyrics?: string | null
   ): Promise<SubmitCreateTaskResult> {
     const client = this.requireClient();
     const acquiredAt = this.now();
@@ -589,6 +735,7 @@ export class GenerationService {
           prompt,
           makeInstrumental,
           enableAigcWatermark: true,
+          ...(customLyrics ? { customLyrics } : {}),
         });
         await this.providerBreaker.recordSuccess(this.now());
         return { ok: true, taskId: result.taskId, status: result.status, attempts };
@@ -649,12 +796,13 @@ export class GenerationService {
       job.providerTaskId &&
       job.errorCode !== "PROVIDER_CREATE_UNCERTAIN"
     ) {
-      const resumed = await this.store.update(job.id, {
+      const resumed = await this.store.updateIfStatus(job.id, ["uncertain"], {
         status: "generating",
         errorCode: null,
         errorMessage: null,
       });
-      return this.syncJob(resumed ?? { ...job, status: "generating", errorCode: null, errorMessage: null });
+      const next = resumed ?? (await this.store.findById(job.id));
+      return next ? this.syncJob(next) : job;
     }
     return this.syncJob(job);
   }
@@ -807,6 +955,123 @@ export class GenerationService {
     };
   }
 
+  /**
+   * User-initiated cancel for active (`queued`/`generating`) jobs. Local state
+   * transition first (stops polling/sweeps and releases daily quota + active
+   * concurrency slot), then best-effort upstream cancel when a task id is known.
+   * Enforces `GENERATION_DAILY_CANCEL_LIMIT` refund budget for today's jobs so
+   * create→cancel loops cannot generate unbounded paid upstream tasks.
+   * Supports lookup by `jobId` and/or `clientRequestId` (the latter enables
+   * canceling before the create response/job id has reached the browser, or
+   * pre-canceling a not-yet-reserved clientRequestId via a tombstone).
+   */
+  async cancelJob(
+    userId: string,
+    target: { jobId?: string; clientRequestId?: string }
+  ): Promise<{
+    job: GenerationJob;
+    alreadyCanceled: boolean;
+    preCanceled: boolean;
+    cancelLimit: number;
+    cancelRemaining: number;
+  }> {
+    const jobId = target.jobId?.trim() ?? "";
+    if (jobId && !UUID_RE.test(jobId)) {
+      throw new GenerationServiceError("not_found", 404, "Generation job not found");
+    }
+    const clientRequestId = target.clientRequestId?.trim() ?? "";
+    if (!jobId && !clientRequestId) {
+      throw new GenerationServiceError(
+        "invalid_input",
+        400,
+        "Either jobId or clientRequestId is required"
+      );
+    }
+    if (clientRequestId && (clientRequestId.length < 8 || clientRequestId.length > 128)) {
+      throw new GenerationServiceError(
+        "invalid_client_request_id",
+        400,
+        "clientRequestId must be between 8 and 128 characters"
+      );
+    }
+
+    const nowMs = this.now();
+    const nowDate = new Date(nowMs);
+    const dailyCancelLimit = this.config.dailyCancelLimit ?? this.config.dailyLimit;
+    const result = await this.store.cancel(
+      userId,
+      {
+        ...(jobId ? { jobId } : {}),
+        ...(clientRequestId ? { clientRequestId } : {}),
+      },
+      {
+        since: startOfShanghaiDay(nowMs),
+        dailyCancelLimit,
+        now: nowDate,
+        userCanceledErrorCode: USER_CANCELED_ERROR_CODE,
+        preCancelErrorCode: PRE_CANCELED_ERROR_CODE,
+        message: "Canceled by owner; local daily quota released",
+      }
+    );
+
+    if (result.outcome === "not_found") {
+      throw new GenerationServiceError("not_found", 404, "Generation job not found");
+    }
+    if (result.outcome === "not_cancelable") {
+      throw new GenerationServiceError(
+        "job_not_cancelable",
+        409,
+        "Only queued or generating jobs can be canceled"
+      );
+    }
+    if (result.outcome === "cancel_limit_reached") {
+      throw new GenerationServiceError(
+        "cancel_limit_reached",
+        429,
+        "Daily cancel-refund limit reached"
+      );
+    }
+
+    if (
+      result.outcome === "canceled" &&
+      !result.preCanceled &&
+      result.job.providerTaskId
+    ) {
+      this.cancelOrphanProviderTask(result.job.providerTaskId);
+    }
+
+    return {
+      job: result.job,
+      alreadyCanceled: result.outcome === "already_canceled",
+      preCanceled: result.preCanceled,
+      cancelLimit: dailyCancelLimit,
+      cancelRemaining: Math.max(0, dailyCancelLimit - result.cancelsUsed),
+    };
+  }
+
+  private cancelOrphanProviderTask(providerTaskId: string): void {
+    const client = this.client;
+    if (!client?.cancelTask) return;
+    void client.cancelTask(providerTaskId).catch(() => {
+      // Best effort only: Bailian cancel is supported solely for PENDING tasks
+      // (RUNNING returns 400 UnsupportedOperation). Local cancel already stopped
+      // polling, so an uncancellable upstream task simply finishes unobserved.
+    });
+  }
+
+  private async recordOrphanProviderTaskAudit(
+    jobId: string,
+    patch: {
+      providerTaskId: string;
+      providerStatus: HappyShrimpProviderStatus;
+      attemptCount: number;
+    }
+  ): Promise<GenerationJob | undefined> {
+    const updated = await this.store.updateIfStatus(jobId, ["canceled"], patch);
+    this.cancelOrphanProviderTask(patch.providerTaskId);
+    return updated;
+  }
+
   private async syncJob(job: GenerationJob): Promise<GenerationJob> {
     if (!ACTIVE_JOB_STATUSES.has(job.status)) {
       return job;
@@ -814,6 +1079,22 @@ export class GenerationService {
 
     const nowMs = this.now();
     const nowDate = new Date(nowMs);
+    if (job.providerStatus === "RETRYING") {
+      // A duration replacement task has been claimed and is being submitted right now.
+      // Never poll/download the OLD providerTaskId from concurrent requests while submission is in flight.
+      const sinceClaim = nowMs - (job.lastPolledAt ?? job.updatedAt).getTime();
+      if (sinceClaim < this.config.submitStaleMs) {
+        return job;
+      }
+      // Process crashed mid-retry after claim: go uncertain without re-submitting paid work.
+      return this.updateJob(job, {
+        status: "uncertain",
+        providerStatus: "UNKNOWN",
+        errorCode: "PROVIDER_SUBMIT_INTERRUPTED",
+        errorMessage: "Duration replacement submission did not record a provider task id in time",
+        lastPolledAt: nowDate,
+      });
+    }
     if (nowMs - job.createdAt.getTime() >= this.config.absoluteTimeoutMs) {
       return this.updateJob(job, {
         status: "failed",
@@ -1059,6 +1340,16 @@ export class GenerationService {
       );
     }
 
+    const providerTimedLyrics = sanitizeTimedLyrics(result.timedLyrics);
+    const lyricResult = job.customLyrics
+      ? resolveCustomLyricResult({
+          customLyrics: job.customLyrics,
+          providerLyrics: result.lyrics,
+          providerTimedLyrics,
+          durationMs,
+        })
+      : { lyrics: sanitizeLyrics(result.lyrics), timedLyrics: providerTimedLyrics };
+
     return this.updateJob(job, {
       status: "succeeded",
       providerStatus: "SUCCEEDED",
@@ -1066,8 +1357,8 @@ export class GenerationService {
       audioFormat: format,
       audioSizeBytes: bytes.length,
       actualDurationMs: durationMs,
-      lyrics: sanitizeLyrics(result.lyrics),
-      timedLyrics: sanitizeTimedLyrics(result.timedLyrics),
+      lyrics: lyricResult.lyrics,
+      timedLyrics: lyricResult.timedLyrics,
       consecutivePollFailures: 0,
       errorCode: null,
       errorMessage: null,
@@ -1088,8 +1379,9 @@ export class GenerationService {
     nowDate: Date,
     failure: InvalidAudioCheck
   ): Promise<GenerationJob> {
+    const maxRetries = this.config.maxDurationRetries ?? 1;
     const nextRetryCount = job.durationRetryCount + 1;
-    if (job.durationRetryCount >= 1) {
+    if (job.durationRetryCount >= maxRetries || maxRetries <= 0) {
       return this.updateJob(job, {
         status: "failed",
         providerStatus: "SUCCEEDED",
@@ -1101,7 +1393,54 @@ export class GenerationService {
       });
     }
 
-    const submitted = await this.submitCreateTask(job.prompt, job.makeInstrumental);
+    const latestBeforeRetry = await this.store.findById(job.id);
+    if (latestBeforeRetry && !ACTIVE_JOB_STATUSES.has(latestBeforeRetry.status)) {
+      // Job was canceled (or otherwise terminated) while downloading/validating
+      // audio: never submit another paid replacement task.
+      return latestBeforeRetry;
+    }
+    if (latestBeforeRetry?.providerStatus === "RETRYING") {
+      // Another request already claimed the retry for this job; never double-submit.
+      return latestBeforeRetry;
+    }
+
+    // Global in-flight gate: defer retry (without spending retry count or failing job) when upstream
+    // already holds too many running tasks. HappyShrimp account limit is 5 concurrent tasks.
+    if (this.store.countProviderInFlight) {
+      const inFlightOthers = await this.store.countProviderInFlight(job.id);
+      const limit = this.config.globalConcurrencyLimit ?? 4;
+      if (inFlightOthers >= limit) {
+        const latest = (await this.store.findById(job.id)) ?? job;
+        return latest;
+      }
+    }
+
+    // Atomic CAS claim BEFORE paid provider call: increments durationRetryCount and sets RETRYING marker.
+    const claimPatch: Partial<NewGenerationJob> = {
+      status: "generating",
+      providerStatus: "RETRYING",
+      lastPolledAt: nowDate,
+      updatedAt: nowDate,
+    };
+    const claimed = this.store.claimDurationRetry
+      ? await this.store.claimDurationRetry(job.id, job.durationRetryCount, claimPatch)
+      : await this.store.updateIfStatus(job.id, ["queued", "generating"], {
+          ...claimPatch,
+          durationRetryCount: nextRetryCount,
+        });
+    if (!claimed) {
+      // Lost the race to a concurrent poll -> it is submitting the single retry; do NOT call createTask.
+      return (await this.store.findById(job.id)) ?? job;
+    }
+
+    // Directional prompt correction based on actual duration vs target range; native customLyrics re-sent.
+    const providerPrompt = buildDurationRetryPrompt(
+      job.prompt,
+      failure.actualDurationMs,
+      job.requestedDurationMinMs,
+      job.requestedDurationMaxMs
+    );
+    const submitted = await this.submitCreateTask(providerPrompt, job.makeInstrumental, job.customLyrics);
     if (submitted.ok) {
       const mapped = mapProviderStatusToJobStatus(submitted.status);
       const status: GenerationJobStatus = mapped === "succeeded" ? "generating" : mapped;
@@ -1117,11 +1456,21 @@ export class GenerationService {
         errorCode: status === "failed" ? "provider_failed" : status === "canceled" ? "provider_canceled" : null,
         errorMessage: null,
         consecutivePollFailures: 0,
-        lastPolledAt: nowDate,
+        lastPolledAt: new Date(this.now()),
         completedAt: terminal ? nowDate : null,
       });
       // The replacement task is another paid submission; include it in daily cost alerting.
       void this.maybeNotifyDailyCostThreshold(nowDate.getTime());
+      if (updated.status === "canceled" && status !== "canceled") {
+        // Job was canceled while createTask was in flight: cancel the orphan provider task immediately.
+        this.cancelOrphanProviderTask(submitted.taskId);
+        const withAudit = await this.recordOrphanProviderTaskAudit(job.id, {
+          providerTaskId: submitted.taskId,
+          providerStatus: submitted.status,
+          attemptCount: job.attemptCount + submitted.attempts,
+        });
+        return withAudit ?? updated;
+      }
       return updated;
     }
 
@@ -1141,7 +1490,7 @@ export class GenerationService {
       actualDurationMs: failure.actualDurationMs,
       errorCode: uncertain ? "PROVIDER_CREATE_UNCERTAIN" : error.code,
       errorMessage: formatCreateErrorMessage(error),
-      lastPolledAt: nowDate,
+      lastPolledAt: new Date(this.now()),
       completedAt: uncertain ? null : nowDate,
     });
   }
@@ -1191,22 +1540,30 @@ export class GenerationService {
   }
 
   /**
-   * Updates a job and, when an active job reaches a terminal status, fires the
-   * best-effort per-user notification port exactly on that transition.
+   * Conditionally updates an active job (only while still `queued`/`generating`)
+   * and, when it reaches a terminal status on this write, fires the best-effort
+   * per-user notification port exactly on that transition. When the row left
+   * active statuses concurrently (e.g. user canceled mid-request), the write is
+   * skipped and the fresh persisted row is returned without notifications.
    */
   private async updateJob(
     job: GenerationJob,
     patch: Partial<NewGenerationJob>,
     options: { notify?: boolean } = {}
   ): Promise<GenerationJob> {
-    const updated = await this.store.update(job.id, patch);
-    const next = updated ?? job;
+    const updated = await this.store.updateIfStatus(job.id, ["queued", "generating"], {
+      ...patch,
+      updatedAt: new Date(this.now()),
+    });
+    if (!updated) {
+      return (await this.store.findById(job.id)) ?? job;
+    }
     if (options.notify !== false) {
-      if (ACTIVE_JOB_STATUSES.has(job.status) && TERMINAL_JOB_STATUSES.has(next.status)) {
-        this.notifyGenerationFinished(next);
+      if (ACTIVE_JOB_STATUSES.has(job.status) && TERMINAL_JOB_STATUSES.has(updated.status)) {
+        this.notifyGenerationFinished(updated);
       }
     }
-    return next;
+    return updated;
   }
 
   private notifyGenerationFinished(job: GenerationJob): void {
@@ -1280,6 +1637,8 @@ export class GenerationService {
       errorMessage: truncate(job.errorMessage, 240),
       lyrics: job.lyrics ?? null,
       timedLyrics: job.timedLyrics ?? null,
+      customLyrics: job.customLyrics ?? null,
+      lyricSource: job.lyricSource === "user" || job.lyricSource === "ai" ? job.lyricSource : null,
       elapsedMs,
       softTimeoutReached: active && elapsedMs >= this.config.softTimeoutMs,
       createdAt: job.createdAt.toISOString(),

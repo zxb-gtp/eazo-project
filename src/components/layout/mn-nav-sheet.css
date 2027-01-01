@@ -1,0 +1,63 @@
+/* 自动提取自参考蓝本 <style>，仅加 .mn-root 作用域与 mn- 关键帧前缀，规则顺序与 Demo 完全一致。 */
+/* ===== Bottom nav ===== */
+.mn-root .bottom-nav { flex:none;height:64px;display:flex;align-items:center;justify-content:space-around;padding:4px 18px calc(4px + env(safe-area-inset-bottom));background-color:rgba(11,9,22,.94);border-top:1px solid rgba(255,255,255,.07);backdrop-filter:blur(16px);position:relative;z-index:71;transition:background-color .32s ease,border-color .32s ease,box-shadow .32s ease }
+.mn-root .nav-btn { flex:1;height:52px;border:0;background:transparent;color:var(--muted-2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;font-weight:700;cursor:pointer;border-radius:14px;transition:color .26s ease }
+.mn-root .nav-btn svg { width:20px;height:20px;transition:color .26s ease,filter .26s ease,fill .26s ease }
+.mn-root .nav-btn.active { color:#fff }
+.mn-root .nav-btn.active svg { color:#ff7fbe;filter:drop-shadow(0 0 8px rgba(255,200,87,.45));fill:rgba(255,200,87,.14) }
+.mn-root .nav-btn.create-nav { position:relative;color:#b8c6c5 }
+.mn-root .nav-orb { position:relative;flex:none;width:40px;height:40px;margin-top:-16px;border-radius:15px;background:var(--grad);display:grid;place-items:center;box-shadow:0 8px 22px rgba(255,200,87,.35),inset 0 0 0 1px rgba(255,255,255,.25);color:#13201f;font-size:22px;font-weight:500;line-height:1;transition:width .32s cubic-bezier(.22,.8,.25,1),height .32s cubic-bezier(.22,.8,.25,1),margin-top .32s cubic-bezier(.22,.8,.25,1),border-radius .32s cubic-bezier(.22,.8,.25,1),box-shadow .32s ease,transform .2s ease }
+.mn-root .nav-btn .orb-icon { position:absolute;left:50%;top:50%;pointer-events:none;transition:opacity .2s ease,transform .28s cubic-bezier(.22,.8,.25,1) }
+.mn-root .nav-btn .orb-plus { width:20px;height:20px;transform:translate(-50%,-50%) scale(1) rotate(0deg) }
+.mn-root .nav-btn .orb-play { width:25px;height:25px;margin-left:1px;opacity:0;transform:translate(-50%,-50%) scale(.45) rotate(-35deg) }
+.mn-root .nav-btn .orb-pause { width:22px;height:22px;opacity:0;transform:translate(-50%,-50%) scale(.45) }
+.mn-root .nav-btn.create-nav.active .nav-orb { box-shadow:0 0 26px rgba(255,200,87,.55),inset 0 0 0 1px rgba(255,255,255,.35);transform:translateY(-1px) }
+.mn-root .nav-btn.create-nav.active { color:#fff }
+.mn-root .nav-label-wrap { position:relative;display:inline-grid;place-items:center;height:14px;min-width:26px;line-height:14px }
+.mn-root .nav-label { grid-area:1/1;transition:opacity .2s ease,transform .24s cubic-bezier(.22,.8,.25,1) }
+.mn-root .nav-label-player { opacity:0;transform:translateY(5px) }
+/* 歌曲详情播放态：沿用同一套三栏底栏，只换肤并把中间创作键变成播放键 */
+.mn-root .bottom-nav.player-mode { background-color:rgba(10,20,26,.94);border-top-color:rgba(232,241,236,.075);box-shadow:0 -16px 34px rgba(0,0,0,.26) }
+.mn-root .bottom-nav.player-mode .nav-btn,.mn-root .bottom-nav.player-mode .nav-btn.active { color:rgba(239,229,217,.48) }
+.mn-root .bottom-nav.player-mode .nav-btn:hover { color:rgba(239,229,217,.8) }
+.mn-root .bottom-nav.player-mode .nav-btn.active svg { color:inherit;fill:none;filter:none }
+.mn-root .bottom-nav.player-mode .nav-btn:hover svg { color:inherit }
+.mn-root .bottom-nav.player-mode .nav-label-tab { opacity:0;transform:translateY(-5px) }
+.mn-root .bottom-nav.player-mode .nav-label-player { opacity:1;transform:translateY(0) }
+.mn-root .bottom-nav.player-mode .nav-btn.create-nav { color:rgba(239,229,217,.62) }
+.mn-root .bottom-nav.player-mode .nav-btn.create-nav.active .nav-orb,.mn-root .bottom-nav.player-mode .nav-btn.create-nav .nav-orb { width:52px;height:52px;margin-top:-22px;border-radius:17px;box-shadow:0 12px 28px rgba(255,200,87,.42),0 0 0 4px rgba(232,241,236,.07),inset 0 0 0 1px rgba(255,255,255,.32);transform:translateY(-2px) }
+.mn-root .bottom-nav.player-mode .nav-btn.create-nav .nav-orb:active { transform:translateY(-2px) scale(.95) }
+.mn-root .bottom-nav.player-mode.is-playing .nav-btn.create-nav .nav-orb { box-shadow:0 12px 30px rgba(255,200,87,.55),0 0 0 4px rgba(255,255,255,.1),inset 0 0 0 1px rgba(255,255,255,.4) }
+.mn-root .bottom-nav.player-mode .orb-plus { opacity:0;transform:translate(-50%,-50%) scale(.35) rotate(90deg) }
+.mn-root .bottom-nav.player-mode .orb-play { opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0deg) }
+.mn-root .bottom-nav.player-mode.is-playing .orb-play { opacity:0;transform:translate(-50%,-50%) scale(.45) rotate(90deg) }
+.mn-root .bottom-nav.player-mode.is-playing .orb-pause { opacity:1;transform:translate(-50%,-50%) scale(1) }
+.mn-root .bottom-nav.player-mode.is-playing .nav-btn.create-nav { color:#fff }
+/* ===== Sheets / modal ===== */
+.mn-root .sheet-layer { position:absolute;inset:0;z-index:72;display:flex;flex-direction:column;justify-content:flex-end }
+.mn-root .sheet-backdrop { position:absolute;inset:0;background:rgba(3,2,8,.68);backdrop-filter:blur(4px);animation:mn-fadeIn .2s both }
+.mn-root .sheet { position:relative;background:linear-gradient(180deg,#17132f,#100d23);border-radius:26px 26px 0 0;border-top:1px solid rgba(255,255,255,.13);padding:9px 17px calc(18px + env(safe-area-inset-bottom));max-height:88%;overflow-y:auto;animation:mn-slideUp .28s cubic-bezier(.2,.8,.2,1) both;box-shadow:0 -20px 60px rgba(0,0,0,.55);scrollbar-width:none }
+.mn-root .sheet::-webkit-scrollbar { display:none }
+.mn-root .sheet-handle { width:38px;height:4px;border-radius:99px;background:rgba(255,255,255,.22);margin:0 auto 12px }
+.mn-root .sheet-head { display:flex;align-items:center;justify-content:space-between;margin-bottom:13px }
+.mn-root .sheet-head h2 { font-size:16px }
+.mn-root .sheet-close { width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.05);color:#d8d2ee;display:grid;place-items:center;cursor:pointer;font-size:15px;line-height:1 }
+.mn-root .filter-group { margin-bottom:14px }
+.mn-root .filter-group > label { display:block;font-size:11px;font-weight:700;color:#d7d1ef;margin-bottom:8px }
+.mn-root .filter-group .opt-pills { justify-content:flex-start;gap:6px }
+.mn-root .filter-group .opt-pills button { padding:7px 11px;font-size:11px;border-radius:10px }
+.mn-root .sheet-actions { display:flex;gap:8px;margin-top:14px }
+.mn-root .sheet-actions .ghost-btn { flex:1;min-height:44px }
+.mn-root .sheet-actions .primary-btn { flex:1.6;min-height:44px;flex-direction:row;font-size:13px;padding:0 12px }
+.mn-root .report-track { display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:13px;background:rgba(255,255,255,.04);border:1px solid var(--line);margin-bottom:12px;font-size:11.5px;color:var(--muted) }
+.mn-root .report-track b { color:#fff;font-size:12.5px;display:block;margin-bottom:1px }
+.mn-root .report-track .cover { width:38px;height:46px;flex:0 0 38px;border-radius:9px }
+.mn-root .report-track .cover-mark { font-size:15px }
+.mn-root .report-track .cover-wave { display:none }
+.mn-root .reason-grid { display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:11px }
+.mn-root .reason-btn { text-align:left;padding:9px 10px;border-radius:11px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:#b8c7c6;font-size:11px;font-weight:600;cursor:pointer;transition:.16s }
+.mn-root .reason-btn.active { border-color:rgba(255,200,87,.55);background:rgba(255,200,87,.14);color:#ffd4ea }
+.mn-root #report-detail { width:100%;height:72px;resize:none;border-radius:12px;border:1px solid var(--line);background:var(--panel-3);color:text;color:var(--text);font-size:11.5px;line-height:1.65;padding:9px 10px;outline:none }
+.mn-root #report-detail:focus { border-color:rgba(255,181,71,.5) }
+.mn-root .toast { position:absolute;left:50%;bottom:82px;transform:translate(-50%,10px);opacity:0;pointer-events:none;z-index:96;background:rgba(19,33,40,.97);border:1px solid rgba(255,255,255,.18);color:#fff;padding:9px 15px;border-radius:999px;font-size:11.5px;font-weight:600;box-shadow:0 12px 30px rgba(0,0,0,.45);transition:.24s;max-width:86%;text-align:center;line-height:1.45 }
+.mn-root .toast.show { opacity:1;transform:translate(-50%,0) }

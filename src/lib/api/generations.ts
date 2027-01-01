@@ -32,6 +32,8 @@ export interface GenerationJobView {
   errorMessage: string | null;
   lyrics: string | null;
   timedLyrics: GenerationTimedLyricView[] | null;
+  customLyrics?: string | null;
+  lyricSource?: "user" | "ai" | null;
   elapsedMs: number;
   softTimeoutReached: boolean;
   createdAt: string;
@@ -68,6 +70,8 @@ export async function createGeneration(input: {
   prompt: string;
   makeInstrumental: boolean;
   clientRequestId: string;
+  /** User-supplied lyrics (`lyricMode === 'user'`); omit for AI-written lyrics. */
+  customLyrics?: string;
 }): Promise<{ job: GenerationJobView; reused: boolean }> {
   const res = await request("/api/generations", {
     method: "POST",
@@ -99,6 +103,7 @@ export async function fetchGeneration(
 export async function fetchGenerationQuota(): Promise<{
   quota: GenerationQuota;
   abandon?: { limit: number };
+  cancel?: { limit: number };
   softTimeoutMs: number;
 }> {
   const res = await request("/api/generations/quota", { method: "GET" });
@@ -107,9 +112,15 @@ export async function fetchGenerationQuota(): Promise<{
     ok: boolean;
     quota: GenerationQuota;
     abandon?: { limit: number };
+    cancel?: { limit: number };
     softTimeoutMs: number;
   };
-  return { quota: body.quota, abandon: body.abandon, softTimeoutMs: body.softTimeoutMs };
+  return {
+    quota: body.quota,
+    abandon: body.abandon,
+    cancel: body.cancel,
+    softTimeoutMs: body.softTimeoutMs,
+  };
 }
 
 /**
@@ -152,6 +163,47 @@ export async function fetchGenerationAudioUrl(
   if (!res.ok) throw await parseError(res, "audio_not_ready");
   const body = (await res.json()) as { ok: boolean; url: string; expiresInSec: number };
   return { url: body.url, expiresInSec: body.expiresInSec };
+}
+
+export interface CancelGenerationResult {
+  job: GenerationJobView;
+  alreadyCanceled: boolean;
+  preCanceled: boolean;
+  cancel: { limit: number; remaining: number };
+  quota: GenerationQuota;
+}
+
+/**
+ * Cancels an active (`queued`/`generating`) job owned by the signed-in user.
+ * Releases today's quota and concurrency slot; best-effort cancels upstream
+ * `PENDING` tasks. Throws `GenerationApiError` with `code`:
+ * `job_not_cancelable` (409), `cancel_limit_reached` (429), `not_found` (404).
+ */
+export async function cancelGeneration(id: string): Promise<CancelGenerationResult> {
+  const res = await request(`/api/generations/${encodeURIComponent(id)}/cancel`, {
+    method: "POST",
+  });
+  if (!res.ok) throw await parseError(res, "cancel_failed");
+  return (await res.json()) as CancelGenerationResult;
+}
+
+/**
+ * Cancels by `clientRequestId` (and optional `jobId`) before the create response
+ * has returned. Calling with `clientRequestId` right when the user taps cancel
+ * or "use local synth" prevents an in-flight AI submission from billing quota
+ * or resurrecting after local fallback.
+ */
+export async function cancelGenerationByClientRequest(
+  clientRequestId: string,
+  jobId?: string
+): Promise<CancelGenerationResult> {
+  const res = await request("/api/generations/cancel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ clientRequestId, ...(jobId ? { jobId } : {}) }),
+  });
+  if (!res.ok) throw await parseError(res, "cancel_failed");
+  return (await res.json()) as CancelGenerationResult;
 }
 
 /** Completed results not yet acknowledged in-app (for the completion reminder). */

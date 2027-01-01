@@ -4,6 +4,8 @@ import { generationJobs, type GenerationJob } from "../schema/generation-jobs";
 import type { GenerationCostAggregate } from "@/lib/music/cost-monitor";
 import type {
   AbandonGenerationOutcome,
+  CancelGenerationStoreOptions,
+  CancelGenerationStoreOutcome,
   ReserveGenerationOutcome,
 } from "@/lib/music/generation-service";
 
@@ -185,6 +187,209 @@ export async function abandonGenerationJob(
       outcome: "abandoned",
       job: updated[0] ?? job,
       abandonsUsed: abandonsUsed + (countsToday ? 1 : 0),
+    };
+  });
+}
+
+/**
+ * Atomic conditional update guarded by current `status IN expectedStatuses`.
+ * Used so an in-flight provider poll/download can never overwrite a row that
+ * the owner concurrently canceled (or that otherwise reached a terminal state).
+ */
+/**
+ * Atomically claims the duration-retry slot for a job by incrementing `durationRetryCount`
+ * from `expectedRetryCount` to `expectedRetryCount + 1` in a single SQL UPDATE.
+ * Postgres row-level locking guarantees only ONE concurrent caller matches the predicate
+ * and receives a row back; all others get undefined and MUST NOT submit a paid task.
+ * Zero schema changes required.
+ */
+export async function claimGenerationDurationRetry(
+  id: string,
+  expectedRetryCount: number,
+  patch: Partial<NewGenerationJob>
+): Promise<GenerationJob | undefined> {
+  const rows = await db
+    .update(generationJobs)
+    .set({
+      ...patch,
+      durationRetryCount: expectedRetryCount + 1,
+      updatedAt: patch.updatedAt ?? new Date(),
+    })
+    .where(
+      and(
+        eq(generationJobs.id, id),
+        eq(generationJobs.durationRetryCount, expectedRetryCount),
+        inArray(generationJobs.status, [...ACTIVE_JOB_STATUSES]),
+        isNull(generationJobs.completedAt)
+      )
+    )
+    .returning();
+  return rows[0];
+}
+
+/** Counts active jobs currently holding an upstream provider task id (global in-flight throttle). */
+export async function countProviderInFlightGenerationJobs(
+  excludeJobId?: string
+): Promise<number> {
+  const conditions = [
+    eq(generationJobs.status, "generating"),
+    sql`${generationJobs.providerTaskId} is not null`,
+  ];
+  if (excludeJobId) conditions.push(sql`${generationJobs.id} <> ${excludeJobId}`);
+  const rows = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(generationJobs)
+    .where(and(...conditions));
+  return rows[0]?.count ?? 0;
+}
+
+export async function updateGenerationJobIfStatus(
+  id: string,
+  expectedStatuses: readonly GenerationJob["status"][],
+  patch: Partial<NewGenerationJob>
+): Promise<GenerationJob | undefined> {
+  if (expectedStatuses.length === 0) return undefined;
+  const rows = await db
+    .update(generationJobs)
+    .set({ ...patch, updatedAt: patch.updatedAt ?? new Date() })
+    .where(and(eq(generationJobs.id, id), inArray(generationJobs.status, [...expectedStatuses])))
+    .returning();
+  return rows[0];
+}
+
+/**
+ * Atomically cancels an owner-scoped active (`queued`/`generating`) job under
+ * the SAME per-user advisory transaction lock as `reserveGenerationJob` and
+ * `abandonGenerationJob`. Moving to `canceled` releases today's quota slot and
+ * active concurrency immediately (both queries exclude `canceled`). Sets
+ * `resultAcknowledgedAt = now` so cancels never surface in `/pending` banners.
+ * Daily refund budget only applies to jobs created `>= since`; cancel by
+ * `clientRequestId` with no existing row inserts a pre-canceled tombstone so a
+ * concurrent in-flight `reserve` reuses it instead of calling paid createTask.
+ */
+export async function cancelGenerationJob(
+  userId: string,
+  target: { jobId?: string; clientRequestId?: string },
+  options: CancelGenerationStoreOptions
+): Promise<CancelGenerationStoreOutcome> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${userId}, 0))`);
+
+    const countCancels = async (): Promise<number> => {
+      const rows = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(generationJobs)
+        .where(
+          and(
+            eq(generationJobs.userId, userId),
+            eq(generationJobs.status, "canceled"),
+            eq(generationJobs.errorCode, options.userCanceledErrorCode),
+            gte(generationJobs.completedAt, options.since)
+          )
+        );
+      return rows[0]?.count ?? 0;
+    };
+
+    let job: GenerationJob | undefined;
+    if (target.jobId) {
+      const rows = await tx
+        .select()
+        .from(generationJobs)
+        .where(eq(generationJobs.id, target.jobId))
+        .limit(1);
+      const candidate = rows[0];
+      if (
+        !candidate ||
+        candidate.userId !== userId ||
+        (target.clientRequestId && candidate.clientRequestId !== target.clientRequestId)
+      ) {
+        return { outcome: "not_found" };
+      }
+      job = candidate;
+    } else if (target.clientRequestId) {
+      const rows = await tx
+        .select()
+        .from(generationJobs)
+        .where(
+          and(
+            eq(generationJobs.userId, userId),
+            eq(generationJobs.clientRequestId, target.clientRequestId)
+          )
+        )
+        .limit(1);
+      job = rows[0];
+    }
+
+    if (!job) {
+      const inserted = await tx
+        .insert(generationJobs)
+        .values({
+          userId,
+          clientRequestId: target.clientRequestId ?? null,
+          status: "canceled",
+          prompt: "",
+          attemptCount: 0,
+          costEstimate: 0,
+          errorCode: options.preCancelErrorCode,
+          errorMessage: options.message,
+          createdAt: options.now,
+          updatedAt: options.now,
+          completedAt: options.now,
+          resultAcknowledgedAt: options.now,
+        })
+        .returning();
+      return {
+        outcome: "canceled",
+        job: inserted[0]!,
+        cancelsUsed: await countCancels(),
+        preCanceled: true,
+      };
+    }
+
+    const cancelsUsed = await countCancels();
+    if (job.status === "canceled") {
+      return {
+        outcome: "already_canceled",
+        job,
+        cancelsUsed,
+        preCanceled: job.errorCode === options.preCancelErrorCode,
+      };
+    }
+    if (job.status !== "queued" && job.status !== "generating") {
+      return { outcome: "not_cancelable", job };
+    }
+
+    const countsToday = job.createdAt.getTime() >= options.since.getTime();
+    if (
+      countsToday &&
+      (options.dailyCancelLimit <= 0 || cancelsUsed >= options.dailyCancelLimit)
+    ) {
+      return { outcome: "cancel_limit_reached", job, cancelsUsed };
+    }
+
+    const updated = await tx
+      .update(generationJobs)
+      .set({
+        status: "canceled",
+        errorCode: options.userCanceledErrorCode,
+        errorMessage: options.message,
+        completedAt: options.now,
+        updatedAt: options.now,
+        resultAcknowledgedAt: options.now,
+      })
+      .where(
+        and(
+          eq(generationJobs.id, job.id),
+          inArray(generationJobs.status, [...ACTIVE_JOB_STATUSES])
+        )
+      )
+      .returning();
+
+    return {
+      outcome: "canceled",
+      job: updated[0] ?? job,
+      cancelsUsed: cancelsUsed + (countsToday ? 1 : 0),
+      preCanceled: false,
     };
   });
 }

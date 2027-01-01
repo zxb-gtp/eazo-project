@@ -288,10 +288,10 @@ test("sweep isolates a failing job so remaining active jobs still advance", asyn
   });
   // Persisting the first job's sync throws; the sweeper must count the error and
   // continue with the remaining jobs in the batch.
-  const originalUpdate = h.store.update.bind(h.store);
-  h.store.update = async (id, patch) => {
+  const originalUpdateIfStatus = h.store.updateIfStatus.bind(h.store);
+  h.store.updateIfStatus = async (id, expectedStatuses, patch) => {
     if (id === bad.id) throw new Error("database hiccup");
-    return originalUpdate(id, patch);
+    return originalUpdateIfStatus(id, expectedStatuses, patch);
   };
   h.setNow(h.now() + 5_000);
   const summary = await h.service.sweepActiveJobs();

@@ -1,290 +1,231 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
 import { auth } from "@eazo/sdk";
 import { useEazo } from "@eazo/sdk/react";
-import { Heart, Play, Plus, Loader2, MoreHorizontal, Sparkles } from "lucide-react";
-import { fetchMyTracks } from "@/lib/api";
-import { coverStyle } from "@/lib/game/cover";
-import type { Track } from "@/lib/db/schema/tracks";
+import { fetchMyTracksWithStats } from "@/lib/api/tracks";
+import { applyLikeToDemoTrack, trackToDemoTrack, type DemoTrack } from "@/lib/tracks/demo-track";
+import { formatDuration, formatNum } from "@/lib/ui/demo-format";
+import { writeRemixHandoff } from "@/lib/create/remix-handoff";
+import { TrackCover, SourceBadge } from "@/components/community/track-cover";
+import { PlayIcon, RemixIcon } from "@/components/community/track-icons";
+import { modeTextFor } from "@/components/community/track-card";
+import { usePlayerLayer } from "@/components/community/player-context";
 
 export function MyTracks() {
   const { t } = useTranslation();
   const router = useRouter();
   const user = useEazo((s) => s.auth.user);
-  const loadingUser = useEazo((s) => s.auth.loading);
-  const [tracks, setTracks] = useState<Track[] | null>(null);
-  const [loadError, setLoadError] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const { openPlayer } = usePlayerLayer();
 
+  const [tracks, setTracks] = useState<DemoTrack[]>([]);
+  const [stats, setStats] = useState({ tracks: 0, likes: 0, plays: 0 });
+  const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
+  const [loading, setLoading] = useState(true);
+  const seqRef = useRef(0);
+  const tracksRef = useRef<DemoTrack[]>(tracks);
+  const likedIdsRef = useRef<Set<string>>(likedIds);
   useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const rows = await fetchMyTracks();
-        if (!cancelled) {
-          setLoadError(false);
-          setTracks(rows);
-        }
-      } catch {
-        if (!cancelled) {
-          toast.error(t("feed.loadFailed"));
-          setLoadError(true);
-          setTracks(null);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [user, t, reloadKey]);
+    tracksRef.current = tracks;
+    likedIdsRef.current = likedIds;
+  }, [tracks, likedIds]);
 
-  // Close the "more actions" popover on outside pointer / Escape.
-  useEffect(() => {
-    if (!openMenuId) return;
-    const onDown = (e: PointerEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpenMenuId(null);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpenMenuId(null);
-    };
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [openMenuId]);
-
-  const handleRetry = useCallback(() => {
-    setLoadError(false);
-    setTracks(null);
-    setReloadKey((k) => k + 1);
+  const refresh = useCallback(async () => {
+    const seq = ++seqRef.current;
+    setLoading(true);
+    try {
+      // Unbounded server stats (not capped at the 100-row list); mock mode returns the 3 sample tracks.
+      const { tracks: rows, stats: nextStats } = await fetchMyTracksWithStats();
+      if (seq !== seqRef.current) return;
+      const nextDemo = rows.map(trackToDemoTrack);
+      setTracks(nextDemo);
+      setStats(nextStats);
+      setLikedIds((prev) => {
+        const nextSet = new Set(prev);
+        for (const item of nextDemo) {
+          if (item.liked) nextSet.add(item.id);
+          else nextSet.delete(item.id);
+        }
+        return nextSet;
+      });
+    } catch {
+      if (seq !== seqRef.current) return;
+      setTracks([]);
+      setStats({ tracks: 0, likes: 0, plays: 0 });
+    } finally {
+      if (seq === seqRef.current) setLoading(false);
+    }
   }, []);
 
-  return (
-    <div
-      className="h-full overflow-y-auto"
-      style={{
-        background:
-          "radial-gradient(circle at 62% 18%, rgba(230,0,18,.22), transparent 58%), radial-gradient(900px 520px at 14% -8%, #221014 0%, var(--bg) 68%), var(--bg)",
-      }}
-      data-scroll-container
-      data-el="my-tracks"
-    >
-      <div className="min-h-full px-4 pb-[calc(86px+env(safe-area-inset-bottom))] pt-[max(76px,var(--eazo-safe-area-top))]">
-        <h2 className="text-[38px] font-black leading-[0.94] tracking-[-1.4px] text-[var(--ink)]">
-          {t("me.title").split("\n").map((line, i) => (
-            <span key={i} className="block">
-              {line}
-            </span>
-          ))}
-        </h2>
-        <p className="mt-3 max-w-[300px] text-[13px] leading-snug text-[var(--muted)]">
-          {t("me.subtitle")}
-        </p>
+  useEffect(() => {
+    const kickoff = window.setTimeout(() => void refresh(), 0);
+    const onPopState = () => void refresh();
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      window.clearTimeout(kickoff);
+      window.removeEventListener("popstate", onPopState);
+    };
+  }, [refresh, user]);
 
-        {loadingUser ? (
-          <div className="mt-6 flex items-center gap-2 text-[13px] text-[var(--muted)]">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            {t("common.loading")}
-          </div>
-        ) : !user ? (
-          /* Keep the page header in place; the list loads right here after sign-in. */
-          <div
-            className="mt-6 rounded-[var(--r-card)] border border-[var(--line)] p-6 text-center neon-panel"
-            style={{ boxShadow: "var(--shadow)" }}
-          >
-            <span
-              className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full"
-              style={{ background: "rgba(230,0,18,.12)", color: "var(--primary)" }}
-              aria-hidden
-            >
-              <Sparkles className="h-6 w-6" />
-            </span>
-            <p className="text-[16px] font-bold text-[var(--ink)]">{t("me.signInTitle")}</p>
-            <p className="mt-1.5 text-[13px] leading-snug text-[var(--muted)]">{t("me.signInDesc")}</p>
-            <button
-              onClick={() => void auth.login().catch(() => undefined)}
-              className="mt-5 inline-flex h-[44px] items-center justify-center rounded-full px-6 text-[13px] font-black text-white transition-transform duration-[260ms] ease-out active:scale-[.96]"
-              style={{ background: "var(--grad)", boxShadow: "0 10px 28px rgba(230,0,18,.32)" }}
-              data-el="me-sign-in"
-            >
-              {t("common.signIn")}
-            </button>
-          </div>
-        ) : loadError ? (
-          <div
-            role="alert"
-            className="mt-6 flex flex-col items-center gap-3 rounded-[var(--r-card)] border border-[var(--line)] p-6 text-center neon-panel"
-            style={{ boxShadow: "var(--shadow)" }}
-            data-el="my-tracks-error"
-          >
-            <p className="text-[16px] font-bold text-[var(--ink)]">{t("me.errorTitle")}</p>
-            <p className="text-[13px] leading-snug text-[var(--muted)]">{t("me.errorDesc")}</p>
-            <button
-              onClick={handleRetry}
-              className="mt-1 inline-flex h-[44px] items-center justify-center gap-2 rounded-full border border-[var(--primary)] px-6 text-[13px] font-bold text-[var(--ink)]"
-              style={{ background: "rgba(230,0,18,.12)" }}
-              data-el="my-tracks-retry"
-            >
-              {t("me.retry")}
-            </button>
-          </div>
-        ) : tracks === null ? (
-          <div className="mt-6 grid gap-3">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="flex items-center gap-3 rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--panel)] p-3">
-                <div className="h-[56px] w-[56px] rounded-[16px] bg-[var(--chip-bg)]" />
-                <div className="flex-1 space-y-2">
-                  <div className="h-3.5 w-1/2 rounded bg-[var(--chip-bg)]" />
-                  <div className="h-3 w-1/3 rounded bg-[var(--chip-bg)]" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : tracks.length === 0 ? (
-          <div className="mt-8 flex flex-col items-center gap-3 text-center">
-            <p className="text-[18px] font-bold text-[var(--ink)]">{t("me.emptyTitle")}</p>
-            <p className="text-[13px] leading-snug text-[var(--muted)]">{t("me.emptyDesc")}</p>
-            <Link
-              href="/create"
-              className="mt-1 inline-flex h-[44px] items-center justify-center gap-2 rounded-full px-6 text-[13px] font-black text-white transition-transform duration-[260ms] ease-out active:scale-[.96]"
-              style={{ background: "var(--grad)", boxShadow: "0 10px 28px rgba(230,0,18,.32)" }}
-              data-el="me-go-create"
-            >
-              <Plus className="h-4 w-4" />
-              {t("me.emptyCta")}
-            </Link>
+  useEffect(() => {
+    const onTrackLike = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ id?: string; liked?: boolean; likesCount?: number }>).detail;
+      if (!detail?.id) return;
+      const { id, liked, likesCount } = detail;
+      const nextLiked = Boolean(liked);
+      const target = tracksRef.current.find((item) => item.id === id);
+      if (target) {
+        const updated = applyLikeToDemoTrack(target, nextLiked, likesCount);
+        const delta =
+          updated.likes + (nextLiked ? 1 : 0) - (target.likes + (likedIdsRef.current.has(id) ? 1 : 0));
+        setTracks((prev) => prev.map((item) => (item.id === id ? applyLikeToDemoTrack(item, nextLiked, likesCount) : item)));
+        if (delta !== 0) setStats((prev) => ({ ...prev, likes: Math.max(0, prev.likes + delta) }));
+      }
+      setLikedIds((prev) => {
+        const next = new Set(prev);
+        if (nextLiked) next.add(id);
+        else next.delete(id);
+        return next;
+      });
+    };
+    window.addEventListener("mn:track-like", onTrackLike);
+    return () => window.removeEventListener("mn:track-like", onTrackLike);
+  }, []);
+
+  const list = useMemo(() => [...tracks].sort((a, b) => b.createdAt - a.createdAt), [tracks]);
+
+  function handlePlay(item: DemoTrack) {
+    if (item.status === "hidden") return;
+    router.push(`/play/${encodeURIComponent(item.id)}`);
+  }
+
+  function handleRemix(item: DemoTrack) {
+    writeRemixHandoff(item);
+    router.push(`/create?remix=${encodeURIComponent(item.id)}`);
+  }
+
+  function handleDetail(item: DemoTrack) {
+    if (item.status === "hidden") return;
+    openPlayer(item, likedIds.has(item.id), {
+      pool: list.filter((t) => t.status !== "hidden"),
+      source: "me",
+    });
+  }
+
+  function onCoverKey(e: KeyboardEvent<HTMLDivElement>, item: DemoTrack) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      handleDetail(item);
+    }
+  }
+
+  return (
+    <section className="view active" id="view-me" aria-label={t("me.ariaLabel")} data-el="me-view">
+      <div className="me-hero">
+        <div className="me-avatar">{t("me.avatarChar")}</div>
+        <div>
+          <p className="eyebrow">MY NIGHT RADIO</p>
+          <h1>{t("me.heroTitle")}</h1>
+          <p className="muted">{t("me.heroSub")}</p>
+        </div>
+      </div>
+
+      <div className="stat-grid" id="me-stats" data-el="me-stats">
+        <div className="stat-card"><b>{stats.tracks}</b><span>{t("me.statWorks")}</span></div>
+        <div className="stat-card"><b>{formatNum(stats.likes)}</b><span>{t("me.statLikes")}</span></div>
+        <div className="stat-card"><b>{formatNum(stats.plays)}</b><span>{t("me.statPlays")}</span></div>
+      </div>
+
+      <div className="section-title">
+        <h2>{t("me.worksTitle")}</h2>
+        <span id="me-count">{t("me.countLabel", { count: stats.tracks })}</span>
+      </div>
+
+      <div className="me-list" id="me-list" data-el="me-list">
+        {loading ? (
+          <div className="me-empty">{t("common.loading")}</div>
+        ) : list.length === 0 ? (
+          <div className="me-empty" data-el="me-empty">
+            {t("me.emptyLine1")}<br />{t("me.emptyLine2")}<br />
+            <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 6 }}>
+              <button className="primary-btn" id="me-go-create" type="button" data-el="me-go-create" onClick={() => router.push("/create")}>
+                {t("me.goCreate")}
+              </button>
+              {!user ? (
+                <button
+                  className="ghost-btn"
+                  type="button"
+                  data-el="me-sign-in"
+                  onClick={() => void auth.login().catch(() => undefined)}
+                >
+                  {t("common.signIn")}
+                </button>
+              ) : null}
+            </div>
           </div>
         ) : (
-          <div className="mt-6 grid gap-3" role="list" data-el="my-track-list">
-            {tracks.map((track) => (
-              <div
-                key={track.id}
-                role="listitem"
-                className="relative flex min-h-[80px] items-center gap-3 rounded-[var(--r-card)] border border-[var(--line)] p-3 neon-panel"
-                style={{ boxShadow: "var(--shadow)" }}
-                data-el="my-track-item"
-              >
-                {/* Vinyl-style concentric rings over the seeded cover */}
-                <span
-                  className="relative block h-[56px] w-[56px] shrink-0 overflow-hidden rounded-[16px]"
-                  style={coverStyle(track.coverSeed)}
-                  aria-hidden
-                >
-                  <span
-                    className="absolute inset-0"
-                    style={{
-                      background:
-                        "linear-gradient(180deg, rgba(0,0,0,.18), rgba(0,0,0,.62)), repeating-radial-gradient(circle at 50% 50%, rgba(0,0,0,.48) 0 1px, transparent 1px 4px)",
-                    }}
-                  />
-                  <span
-                    className="absolute left-1/2 top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border"
-                    style={{ background: "var(--grad)", borderColor: "rgba(255,255,255,.55)" }}
-                  />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <b className="block truncate text-[14px] font-bold text-[var(--ink)]">{track.title}</b>
-                  <span className="mt-1 flex items-center gap-2 text-[11px] tabular-nums text-[var(--muted)]">
-                    <span className="rounded-full border border-[var(--line)] bg-[var(--chip-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">
-                      {track.sourceType === "imported" || track.audioSource === "imported"
-                        ? t("me.importedTag")
-                        : track.audioSource === "local_synth"
-                          ? t("me.localSynthTag")
-                          : t("me.generatedTag")}
-                    </span>
-                    {track.status === "hidden" && (
-                      <span
-                        className="rounded-full border border-[var(--line)] bg-[var(--chip-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--muted)]"
-                        data-el="my-track-taken-down"
-                      >
-                        {t("me.takenDownTag")}
-                      </span>
-                    )}
-                    {track.bpm} BPM · Lv.{track.difficulty}
-                  </span>
-                  <span className="mt-1.5 flex items-center gap-3 text-[11px] tabular-nums">
-                    <span className="flex items-center gap-1 text-[var(--primary)]">
-                      <Heart className="h-3 w-3" fill="currentColor" /> {track.likesCount}
-                    </span>
-                    <span className="flex items-center gap-1 text-[var(--accent)]">
-                      <Play className="h-3 w-3" /> {track.playsCount}
-                    </span>
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => router.push(`/play/${track.id}`)}
-                  disabled={track.status === "hidden"}
-                  aria-label={t("me.playTrack", { title: track.title })}
-                  className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full text-white transition-transform duration-[260ms] ease-out active:scale-[.96] disabled:opacity-40 disabled:active:scale-100"
-                  style={{ background: "var(--primary)", boxShadow: "0 8px 22px rgba(230,0,18,.3)" }}
-                  data-el="my-track-play"
-                >
-                  <Play className="h-4 w-4" fill="currentColor" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOpenMenuId((id) => (id === track.id ? null : track.id))}
-                  aria-label={t("me.moreActions")}
-                  aria-expanded={openMenuId === track.id}
-                  aria-controls={`track-more-${track.id}`}
-                  className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--chip-bg)] text-[var(--muted)] transition-colors duration-[260ms] ease-out hover:text-[var(--ink)]"
-                  data-el="my-track-more"
-                >
-                  <MoreHorizontal className="h-4 w-4" />
-                </button>
-
-                {openMenuId === track.id && (
-                  <div
-                    ref={menuRef}
-                    id={`track-more-${track.id}`}
-                    role="dialog"
-                    aria-label={t("me.moreActions")}
-                    className="absolute right-2 top-[68px] z-30 w-[228px] rounded-[var(--r-card)] border border-[var(--line)] p-3"
-                    style={{ background: "var(--surface)", boxShadow: "var(--shadow)" }}
-                  >
-                    <p className="text-[13px] font-bold text-[var(--ink)]">{t("me.remix")}</p>
-                    <p className="mt-1 text-[12px] leading-snug text-[var(--muted)]">
-                      {t("me.remixTrack", { title: track.title })}
-                    </p>
-                    <div className="mt-3 flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setOpenMenuId(null)}
-                        className="flex h-[44px] flex-1 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--chip-bg)] text-[12px] font-bold text-[var(--muted)]"
-                      >
-                        {t("common.cancel")}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenMenuId(null);
-                          router.push(`/create?remix=${track.id}`);
-                        }}
-                        className="flex h-[44px] flex-1 items-center justify-center rounded-full text-[12px] font-black text-white"
-                        style={{ background: "var(--grad)" }}
-                        data-el="my-track-remix"
-                      >
-                        {t("common.confirm")}
-                      </button>
-                    </div>
+          list.map((item) => {
+            const hidden = item.status === "hidden";
+            return (
+              <div className={hidden ? "me-card me-hidden" : "me-card"} data-id={item.id} key={item.id} data-el="me-track-card">
+                <TrackCover
+                  coverSeed={item.coverSeed}
+                  chartSeed={item.chartSeed}
+                  coverUrl={item.coverUrl}
+                  role={hidden ? undefined : "button"}
+                  tabIndex={hidden ? undefined : 0}
+                  ariaLabel={hidden ? undefined : t("feed.detailAria", { title: item.title })}
+                  title={hidden ? undefined : t("feed.detailTitle")}
+                  dataAction={hidden ? undefined : "detail"}
+                  dataId={item.id}
+                  dataEl="me-track-cover"
+                  onClick={hidden ? undefined : () => handleDetail(item)}
+                  onKeyDown={(e) => onCoverKey(e, item)}
+                />
+                <div className="me-info">
+                  <h3>{item.title}</h3>
+                  <div className="meta">
+                    <SourceBadge audioSource={item.audioSource} style={{ padding: "2px 5px", fontSize: 9 }} />
+                    <span>{modeTextFor(t, item)}</span>
+                    {hidden ? (
+                      <span className="badge danger" style={{ padding: "2px 5px", fontSize: 9 }}>{t("me.hiddenBadge")}</span>
+                    ) : null}
                   </div>
-                )}
+                  <div className="nums">
+                    {`${formatNum(item.likes + (likedIds.has(item.id) ? 1 : 0))} ${t("me.likesUnit")} · ${formatNum(item.plays)} ${t("me.playsUnit")} · ${formatDuration(item.durationMs)}`}
+                  </div>
+                </div>
+                <div className="me-actions">
+                  <button
+                    className="mini-btn play-mini"
+                    data-action="play"
+                    data-id={item.id}
+                    type="button"
+                    data-el="me-play"
+                    disabled={hidden}
+                    title={hidden ? t("me.hiddenPlayTitle") : undefined}
+                    onClick={() => handlePlay(item)}
+                  >
+                    <PlayIcon /> {t("feed.playMini")}
+                  </button>
+                  <button
+                    className="mini-btn"
+                    data-action="remix"
+                    data-id={item.id}
+                    type="button"
+                    data-el="me-remix"
+                    onClick={() => handleRemix(item)}
+                  >
+                    <RemixIcon /> {t("feed.remixMini")}
+                  </button>
+                </div>
               </div>
-            ))}
-          </div>
+            );
+          })
         )}
       </div>
-    </div>
+    </section>
   );
 }

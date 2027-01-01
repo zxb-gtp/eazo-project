@@ -21,7 +21,7 @@
 | `sort` | `latest` \| `hot` | `latest` | `latest` 按发布时间倒序；`hot` 按 `likes_count` 倒序、再按发布时间倒序、最后按 `id` 倒序 tie-break |
 | `mode` | `all` \| `lane` \| `trackless` \| `ring` | `all` | 通过 `templateIdsForMode` 解析当前模板 + 旧别名（`lane6-mix` 等），未知模板按 `templateById` 兜底归入 `lane`（`FALLBACK_TEMPLATE_MODE`） |
 | `difficulty` | `all` \| `low`(1–4) \| `mid`(5–8) \| `high`(9–12) | `all` | 闭区间 |
-| `bpm` | `all` \| `low`(<100) \| `mid`(100–139) \| `high`(≥140) | `all` | **区间枚举**（非具体 BPM 数值）；上界绑定值为 `2_147_483_647`（PostgreSQL `int4` 上限，避免 `22003` 越界） |
+| `bpm` | `all` \| `low`(≤105) \| `mid`(106–125) \| `high`(≥126) | `all` | **区间枚举**（非具体 BPM 数值）；2026-12-31 起对齐参考原型 `bpmBucket`（原为 `<100 / 100–139 / ≥140`）；上界绑定值为 `2_147_483_647`（PostgreSQL `int4` 上限，避免 `22003` 越界）。难度区间 `low 1–4 / mid 5–8 / high 9–12` 与原型一致 |
 | `q` | 关键词（去首尾空格，≤100 字） | 空 | 标题 / 作者 / 标签 `ILIKE` 大小写不敏感子串匹配；`%`、`_`、`\` 经 `escapeLikePattern` 转义按字面量匹配 |
 | `limit` | 1–100 | 50 | 服务端 `clampFeedLimit`：超出范围夹紧到 1–100，非数字/缺省回退 `FEED_DEFAULT_LIMIT = 50`。**前端 `Feed` 显式传 `FEED_PAGE_LIMIT = 20`** |
 | `cursor` | 上一页返回的 `nextCursor`（base64url 字符串，≤512 字符） | 无（第一页） | 键集位置游标；**必须与首页保持相同 `sort`**（游标内绑定 `sort`），其余筛选条件改变时前端也会重置回第一页 |

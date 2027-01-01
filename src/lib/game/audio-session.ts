@@ -5,6 +5,9 @@
  */
 const buffers = new Map<string, AudioBuffer>();
 
+/** Registry key for the current session's imported original audio buffer. */
+export const IMPORT_SESSION_AUDIO_KEY = "preview";
+
 export const audioSession = {
   set(key: string, buffer: AudioBuffer): void {
     buffers.set(key, buffer);

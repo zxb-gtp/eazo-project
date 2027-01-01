@@ -52,3 +52,20 @@ export async function deleteUser(id: string): Promise<boolean> {
   const rows = await db.delete(users).where(eq(users.id, id)).returning({ id: users.id });
   return rows.length > 0;
 }
+
+type DbInsertExecutor = Pick<typeof db, "insert">;
+
+/**
+ * Ensures a local `users` row exists so FK references (comments, follows) never
+ * fail with 23503 if a signed-in user acts before profile hydration. Uses
+ * `onConflictDoNothing` and NEVER overwrites existing name/email/avatarUrl.
+ */
+export async function ensureLocalUser(
+  userId: string,
+  executor: DbInsertExecutor = db
+): Promise<void> {
+  await executor
+    .insert(users)
+    .values({ id: userId })
+    .onConflictDoNothing({ target: users.id });
+}

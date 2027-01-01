@@ -1,0 +1,150 @@
+[
+  {
+    "url": "https://freemusicarchive.org/music/orchestraman/synthpop-background/motivational-synth-pop/",
+    "q": "synth pop",
+    "ok": true,
+    "title": "Motivational Synth Pop",
+    "artist": "Orchestraman",
+    "cc": [
+      "https://creativecommons.org/licenses/by/4.0"
+    ],
+    "cover": "https://freemusicarchive.org/image/?file=album_image%2Fhs7J3EE2wPLQ1S9qK8pCfPqAkLtKVpNhAOuCVoFb.jpg&width=400&height=400&type=album",
+    "fileUrl": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/iJjgQR7K78eBiaR9Qvz0RB6l4oRNIz5OwNsYwU0j.mp3",
+    "fileName": "iJjgQR7K78eBiaR9Qvz0RB6l4oRNIz5OwNsYwU0j.mp3",
+    "trackId": 280485,
+    "instrumental": "Yes",
+    "aiGenerated": "No",
+    "dur": "01:11",
+    "bpm": null,
+    "genres": [
+      "Pop",
+      "Electronic",
+      "Synth Pop"
+    ],
+    "description": "",
+    "durSec": 71,
+    "mp3Local": "/demo-music/01-motivational-synth-pop.mp3",
+    "coverLocal": "/demo-music/01-motivational-synth-pop-cover.webp",
+    "mp3Bytes": 2853686,
+    "coverBytes": 35722,
+    "coverContentType": "image/webp",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0"
+  },
+  {
+    "url": "https://freemusicarchive.org/music/RoccoW/weeklybeats-2026/when-the-leaves-leaf/",
+    "q": "chiptune",
+    "ok": true,
+    "title": "When the Leaves Leaf",
+    "artist": "RoccoW",
+    "cc": [
+      "https://creativecommons.org/licenses/by/4.0"
+    ],
+    "cover": "https://freemusicarchive.org/image/?file=album_image%2FyShbpg5AZRQYc5IuN5V2EXXvCsuvRwUlVCWlNGZC.png&width=400&height=400&type=album",
+    "fileUrl": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/bvocblhWQWYmfEJcE38rwOlb0OIApQ3cnuoIWZTC.mp3",
+    "fileName": "bvocblhWQWYmfEJcE38rwOlb0OIApQ3cnuoIWZTC.mp3",
+    "trackId": 259403,
+    "instrumental": "Yes",
+    "aiGenerated": "No",
+    "dur": "04:05",
+    "bpm": null,
+    "genres": [],
+    "description": "",
+    "durSec": 245,
+    "mp3Local": "/demo-music/02-when-the-leaves-leaf.mp3",
+    "coverLocal": "/demo-music/02-when-the-leaves-leaf-cover.webp",
+    "mp3Bytes": 9819939,
+    "coverBytes": 41222,
+    "coverContentType": "image/webp",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0"
+  },
+  {
+    "url": "https://freemusicarchive.org/music/joseph-sacco/synthwave-yt-shorts/look-at-the-sky/",
+    "q": "synthwave",
+    "ok": true,
+    "title": "Look At The Sky",
+    "artist": "Joseph Sacco",
+    "cc": [
+      "https://creativecommons.org/licenses/by/4.0"
+    ],
+    "cover": "https://freemusicarchive.org/image/?file=album_image%2FW3IQrwSKGEiqo2UpfbGVOx2snHTkuH8CpksyNgmI.jpg&width=400&height=400&type=album",
+    "fileUrl": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/ELuEXa9ePUoTFQTRosShB99Lg4j3fnMO0YCXH0Fh.mp3",
+    "fileName": "ELuEXa9ePUoTFQTRosShB99Lg4j3fnMO0YCXH0Fh.mp3",
+    "trackId": 263858,
+    "instrumental": "No",
+    "aiGenerated": "No",
+    "dur": "01:00",
+    "bpm": null,
+    "genres": [
+      "Ambient Electronic",
+      "New Wave",
+      "Chill-out"
+    ],
+    "description": "",
+    "durSec": 60,
+    "mp3Local": "/demo-music/03-look-at-the-sky.mp3",
+    "coverLocal": "/demo-music/03-look-at-the-sky-cover.webp",
+    "mp3Bytes": 2402219,
+    "coverBytes": 22468,
+    "coverContentType": "image/webp",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0"
+  },
+  {
+    "url": "https://freemusicarchive.org/music/Kevin_MacLeod/Best_of_2014_1461/Crossing_the_Divide/",
+    "ok": true,
+    "title": "Crossing the Divide",
+    "artist": "Kevin MacLeod",
+    "cc": [
+      "https://creativecommons.org/licenses/by/3.0/"
+    ],
+    "cover": "https://freemusicarchive.org/image/?file=images%2Falbums%2FKevin_MacLeod_-_Best_of_2014_-_20141124132259427.jpg&width=400&height=400&type=album",
+    "fileUrl": "https://files.freemusicarchive.org/storage-freemusicarchive-org/music/no_curator/Kevin_MacLeod/Best_of_2014/Kevin_MacLeod_-_Crossing_the_Divide.mp3",
+    "fileName": "Kevin_MacLeod_-_Crossing_the_Divide.mp3",
+    "trackId": 111334,
+    "instrumental": "No",
+    "aiGenerated": "No",
+    "dur": "03:13",
+    "bpm": null,
+    "genres": [
+      "Soundtrack",
+      "Ambient Electronic",
+      "Unclassifiable"
+    ],
+    "description": "",
+    "durSec": 193,
+    "mp3Local": "/demo-music/04-crossing-the-divide.mp3",
+    "coverLocal": "/demo-music/04-crossing-the-divide-cover.jpg",
+    "mp3Bytes": 6180497,
+    "coverBytes": 9054,
+    "coverContentType": "image/jpeg",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0/"
+  },
+  {
+    "url": "https://freemusicarchive.org/music/1000-handz/cc-by-free-to-use-synthwave-instrumentals/top-gun/",
+    "ok": true,
+    "title": "Top Gun",
+    "artist": "1000 Handz",
+    "cc": [
+      "https://creativecommons.org/licenses/by/4.0"
+    ],
+    "cover": "https://freemusicarchive.org/image/?file=track_image%2Fmv9aUjz3b7kns4hoJNvDKLqILXeQKQKxG9g17x28.png&width=400&height=400&type=track",
+    "fileUrl": "https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/fqEO2PNdJNN5lXsuHoti8LNiD2eUXS2xDrwn9ScL.mp3",
+    "fileName": "fqEO2PNdJNN5lXsuHoti8LNiD2eUXS2xDrwn9ScL.mp3",
+    "trackId": 278452,
+    "instrumental": "Yes",
+    "aiGenerated": "No",
+    "dur": "02:32",
+    "bpm": null,
+    "genres": [
+      "Ambient Electronic",
+      "Synth Pop"
+    ],
+    "description": "This music piece is licensed under CC BY, which means it is completely free to use in any project, with attribution. Please credit '1000Handz.com' in the video description to use claim free. Full Free To Use Catalog: https://1000handz.com Only attribution required! No account needed. One click downl",
+    "durSec": 152,
+    "mp3Local": "/demo-music/05-top-gun.mp3",
+    "coverLocal": "/demo-music/05-top-gun-cover.webp",
+    "mp3Bytes": 6080260,
+    "coverBytes": 16554,
+    "coverContentType": "image/webp",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0"
+  }
+]

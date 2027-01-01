@@ -8,34 +8,28 @@ type ErrorPageShellProps = {
   className?: string;
 };
 
-/** B 华为音乐深色沉浸风：深黑底 + 顶部红色氛围光 + 黑胶同心圆质感。 */
+/** Midnight Neon fallback shell: deep night surface + pink/violet aurora glow. */
 export function ErrorPageShell({ children, className }: ErrorPageShellProps) {
   return (
     <div
       className={cn(
-        "relative flex min-h-[100dvh] flex-col items-center justify-center overflow-hidden px-6 py-16 text-[var(--ink,#FFFFFF)]",
+        "relative flex min-h-[100dvh] flex-col items-center justify-center overflow-hidden px-6 py-16 text-[var(--ink,#F7F4FF)]",
         className,
       )}
       style={{
         background:
-          "radial-gradient(circle at 50% 0%, rgba(230,0,18,.28), transparent 46%), radial-gradient(900px 520px at 14% -8%, #221014 0%, var(--bg,#0C0C0E) 68%), var(--bg,#0C0C0E)",
+          "radial-gradient(circle at 50% 0%, rgba(255,61,154,.22), transparent 48%), radial-gradient(900px 520px at 90% 100%, rgba(45,226,230,.12), transparent 55%), var(--bg,#070511)",
       }}
     >
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 opacity-[0.22]"
+        className="pointer-events-none absolute inset-0 opacity-[0.16]"
         style={{
           backgroundImage:
-            "repeating-radial-gradient(circle at 50% 42%, rgba(255,255,255,.10) 0 1px, transparent 1px 7px)",
-          maskImage: "radial-gradient(circle at 50% 42%, black, transparent 62%)",
-          WebkitMaskImage: "radial-gradient(circle at 50% 42%, black, transparent 62%)",
-        }}
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 opacity-[0.4]"
-        style={{
-          backgroundImage: "repeating-linear-gradient(0deg, transparent 0 7px, rgba(230,0,18,.035) 8px 9px)",
+            "linear-gradient(rgba(255,255,255,.14) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.14) 1px, transparent 1px)",
+          backgroundSize: "32px 32px",
+          maskImage: "radial-gradient(circle at 50% 42%, black, transparent 64%)",
+          WebkitMaskImage: "radial-gradient(circle at 50% 42%, black, transparent 64%)",
         }}
       />
 
@@ -43,7 +37,7 @@ export function ErrorPageShell({ children, className }: ErrorPageShellProps) {
         <LanguageSwitcher />
       </header>
 
-      <div className="relative z-[1] w-full max-w-md">{children}</div>
+      <div className="neon-panel relative z-[1] w-full max-w-md rounded-[28px] p-7">{children}</div>
     </div>
   );
 }

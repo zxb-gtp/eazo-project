@@ -51,12 +51,12 @@ export const DIFFICULTY_RANGES: Record<RangeKey, readonly [number, number]> = {
  */
 const BPM_OPEN_MAX = 2_147_483_647;
 
-/** BPM 闭区间 [min, max]。 */
+/** BPM 闭区间 [min, max]，与参考原型 bpmBucket 一致：≤105 / 106–125 / ≥126。 */
 export const BPM_RANGES: Record<RangeKey, readonly [number, number]> = {
   all: [0, BPM_OPEN_MAX],
-  low: [0, 99],
-  mid: [100, 139],
-  high: [140, BPM_OPEN_MAX],
+  low: [0, 105],
+  mid: [106, 125],
+  high: [126, BPM_OPEN_MAX],
 };
 
 /**

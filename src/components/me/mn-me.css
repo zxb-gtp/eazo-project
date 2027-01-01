@@ -1,0 +1,28 @@
+/* 自动提取自参考蓝本 <style>，仅加 .mn-root 作用域与 mn- 关键帧前缀，规则顺序与 Demo 完全一致。 */
+/* ===== Me ===== */
+.mn-root .me-hero { display:flex;align-items:center;gap:13px;margin:4px 0 14px }
+.mn-root .me-avatar { width:56px;height:56px;flex:none;border-radius:19px;background:linear-gradient(135deg,#ffc857,#e8a83b 56%,#8fb6c2);display:grid;place-items:center;font-size:21px;font-weight:900;box-shadow:0 8px 24px rgba(232,168,59,.35);border:1px solid rgba(255,255,255,.25) }
+.mn-root .me-hero h1 { font-size:25px;margin:0 0 3px }
+.mn-root .me-hero .muted { font-size:11px;margin:0 }
+.mn-root .stat-grid { display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:18px }
+.mn-root .stat-card { padding:12px 8px;border-radius:16px;background:linear-gradient(155deg,rgba(21,37,45,.9),rgba(12,24,30,.9));border:1px solid var(--line);text-align:center }
+.mn-root .stat-card b { display:block;font-family:var(--font-en);font-size:19px;line-height:1.2;background:linear-gradient(135deg,#fff,#ffb8df);-webkit-background-clip:text;background-clip:text;color:transparent }
+.mn-root .stat-card span { display:block;font-size:10px;color:var(--muted);margin-top:4px }
+.mn-root .section-title { display:flex;align-items:center;justify-content:space-between;margin:0 0 10px }
+.mn-root .section-title h2 { font-size:15px }
+.mn-root .section-title span { font-size:10.5px;color:var(--muted-2) }
+.mn-root .me-list { display:flex;flex-direction:column;gap:10px }
+.mn-root .me-card { display:flex;align-items:center;gap:11px;padding:10px;border-radius:18px;background:linear-gradient(150deg,rgba(21,37,45,.92),rgba(12,24,30,.92));border:1px solid var(--line) }
+.mn-root .me-card .cover { width:58px;height:74px;flex:0 0 58px;border-radius:12px }
+.mn-root .me-card .cover-mark { font-size:21px }
+.mn-root .me-card .cover-wave { display:none }
+.mn-root .me-info { flex:1;min-width:0 }
+.mn-root .me-info h3 { font-size:13.5px;margin:0 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis }
+.mn-root .me-info .meta { display:flex;flex-wrap:wrap;gap:4px;margin-bottom:5px }
+.mn-root .me-info .meta span { font-size:9.5px;color:var(--muted);background:rgba(255,255,255,.05);padding:2px 5px;border-radius:5px }
+.mn-root .me-info .nums { font-size:10px;color:var(--muted-2) }
+.mn-root .me-actions { display:flex;flex-direction:column;gap:5px;flex:none }
+.mn-root .me-actions .mini-btn { height:26px;padding:0 8px;font-size:9.5px }
+.mn-root .me-hidden { opacity:.78;border-style:dashed }
+.mn-root .me-empty { padding:30px 16px;text-align:center;border:1px dashed rgba(255,255,255,.13);border-radius:18px;color:var(--muted);font-size:12px;line-height:1.8 }
+.mn-root .me-empty .primary-btn { width:auto;display:inline-flex;flex-direction:row;margin-top:8px;padding:0 18px;min-height:38px;font-size:12px }

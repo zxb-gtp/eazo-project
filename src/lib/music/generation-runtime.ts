@@ -2,6 +2,9 @@ import { drizzleCircuitBreakerStore } from "@/lib/db/queries/provider-circuit-br
 import {
   abandonGenerationJob,
   acknowledgeGenerationResults,
+  cancelGenerationJob,
+  claimGenerationDurationRetry,
+  countProviderInFlightGenerationJobs,
   countQuotaGenerationJobs,
   createGenerationJobRecord,
   findGenerationJobByClientRequestId,
@@ -11,6 +14,7 @@ import {
   listSweepableGenerationJobs,
   reserveGenerationJob,
   updateGenerationJob,
+  updateGenerationJobIfStatus,
 } from "@/lib/db/queries/generation-jobs";
 import { getAudioStorage } from "./audio-storage";
 import { createCostAlertNotifier } from "./cost-monitor";
@@ -35,8 +39,12 @@ export const drizzleGenerationStore: GenerationStore = {
   countQuotaUsage: countQuotaGenerationJobs,
   reserve: reserveGenerationJob,
   abandon: abandonGenerationJob,
+  cancel: cancelGenerationJob,
   create: createGenerationJobRecord,
   update: updateGenerationJob,
+  updateIfStatus: updateGenerationJobIfStatus,
+  claimDurationRetry: claimGenerationDurationRetry,
+  countProviderInFlight: countProviderInFlightGenerationJobs,
   listSweepable: listSweepableGenerationJobs,
   listPendingResults: listPendingGenerationResults,
   acknowledgeResults: acknowledgeGenerationResults,

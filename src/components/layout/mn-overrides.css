@@ -1,0 +1,108 @@
+/* Minimal integration overrides after the 6 verbatim Demo CSS files. */
+
+.mn-root {
+  width: 100%;
+  /* Tailwind preflight sets html{line-height:1.5}; Demo inherits normal line-height. */
+  line-height: normal;
+}
+
+/* Demo body::after ambient grid overlay (verbatim rule from reference line 36). */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: .25;
+  background-image: linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px), linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(circle at center,#000 20%,transparent 75%);
+}
+
+/* Demo .player-progress button keeps UA default buttontext color (Tailwind preflight sets color:inherit). */
+.mn-root .player-progress {
+  color: #000;
+}
+
+/* Restore Chromium UA defaults reset by Tailwind @layer base preflight, using :where()
+ * (specificity 0,0,1 + unlayered) so every explicit Demo class/id rule still wins. */
+:where(.mn-root) h1,
+:where(.mn-root) h2,
+:where(.mn-root) h3,
+:where(.mn-root) h4 {
+  font-weight: bold;
+}
+:where(.mn-root) button {
+  font-size: 13.3333px;
+}
+:where(.mn-root) input {
+  padding: 1px 2px;
+}
+/* Tailwind preflight's `font: inherit` on form controls makes buttons/inputs inherit
+ * the parent line-height; Chromium's UA default (and the reference) is `normal`. */
+:where(.mn-root) button,
+:where(.mn-root) input,
+:where(.mn-root) textarea,
+:where(.mn-root) select {
+  line-height: normal;
+}
+
+/* globals.css forces input/textarea font-size:16px on <=640px viewports to prevent
+ * iOS auto-zoom; restore exact Demo font sizes inside the phone frame. */
+@media (max-width: 640px) {
+  .mn-root .search-box input,
+  .mn-root #comment-input,
+  .mn-root textarea#prompt-input {
+    font-size: 12.5px !important;
+  }
+  .mn-root textarea#lyrics-input,
+  .mn-root textarea#result-lyrics-input {
+    font-size: 12px !important;
+  }
+  .mn-root #report-detail {
+    font-size: 11.5px !important;
+  }
+  .mn-root .me-locale-select {
+    font-size: 11px !important;
+  }
+}
+
+/* Compact language switch row under the "我的" list (keeps Demo layout intact). */
+.mn-root .me-locale-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.mn-root .me-locale-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-3);
+}
+
+.mn-root .me-locale-icon {
+  width: 12px;
+  height: 12px;
+  color: var(--cyan);
+}
+
+.mn-root .me-locale-select {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  outline: none;
+  cursor: pointer;
+  padding: 0;
+}
+.mn-root .player-dot{color:#000}

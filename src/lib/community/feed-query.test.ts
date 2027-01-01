@@ -198,9 +198,27 @@ test("filterAndSortTracks applies mode, difficulty and bpm ranges like the SQL f
     ["legacy-ring", "unknown"]
   );
   assert.deepEqual(
-    filterAndSortTracks(rows, { ...DEFAULT_FILTERS, bpm: "high" }).map((t) => t.id),
-    ["ring-mixed"]
+    filterAndSortTracks(rows, { ...DEFAULT_FILTERS, bpm: "high" })
+      .map((t) => t.id)
+      .sort(),
+    ["ring-mixed", "unknown"]
   );
+});
+
+test("BPM filter buckets match prototype bpmBucket boundaries (<=105 / 106-125 / >=126)", () => {
+  assert.deepEqual(BPM_RANGES.low, [0, 105]);
+  assert.deepEqual(BPM_RANGES.mid, [106, 125]);
+  assert.deepEqual(BPM_RANGES.high, [126, 2_147_483_647]);
+  const rows = [0, 105, 106, 125, 126, 220].map((bpm) =>
+    track({ id: `bpm-${bpm}`, bpm })
+  );
+  const pick = (bpm: "low" | "mid" | "high") =>
+    filterAndSortTracks(rows, { ...DEFAULT_FILTERS, bpm })
+      .map((t) => t.bpm)
+      .sort((a, b) => a - b);
+  assert.deepEqual(pick("low"), [0, 105]);
+  assert.deepEqual(pick("mid"), [106, 125]);
+  assert.deepEqual(pick("high"), [126, 220]);
 });
 
 test("filterAndSortTracks sorts latest by time and hot by likes with a time tiebreak", () => {

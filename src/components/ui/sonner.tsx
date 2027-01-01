@@ -24,7 +24,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           <TriangleAlertIcon className="size-4 text-[var(--accent)]" />
         ),
         error: (
-          <OctagonXIcon className="size-4 text-[var(--primary)]" />
+          <OctagonXIcon className="size-4 text-[var(--danger)]" />
         ),
         loading: (
           <Loader2Icon className="size-4 animate-spin" />
