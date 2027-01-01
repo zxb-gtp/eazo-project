@@ -139,7 +139,7 @@ test("creates a task with the required async headers, prompt, title and watermar
       prompt: "纯音乐，全程无人声、无歌词。雨夜电子乐，稳定 120 BPM",
       title: "雨夜霓虹",
     },
-    parameters: { enable_aigc_watermark: true },
+    parameters: { enable_aigc_watermark: false },
   });
 });
 

@@ -480,7 +480,7 @@ export function createHappyShrimpClient(
           ...(lyrics ? { lyrics } : {}),
         },
         parameters: {
-          enable_aigc_watermark: input.enableAigcWatermark ?? true,
+          enable_aigc_watermark: input.enableAigcWatermark ?? false,
         },
       };
 

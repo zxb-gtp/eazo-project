@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRetryDelayMs, GenerationServiceError } from "./generation-service";
+import { createRetryDelayMs, GenerationServiceError, getGenerationRuntimeConfig } from "./generation-service";
 import type { HappyShrimpTaskResult } from "./happyshrimp";
 import {
   BASE_TIME,
@@ -10,7 +10,7 @@ import {
   providerError,
 } from "./generation-test-fixtures";
 
-test("createJob stores provider task, defaults watermark, is idempotent, and trims prompt", async () => {
+test("createJob stores provider task, defaults watermark off, is idempotent, and trims prompt", async () => {
   const h = makeHarness();
   const first = await h.service.createJob({
     userId: "u1",
@@ -21,13 +21,13 @@ test("createJob stores provider task, defaults watermark, is idempotent, and tri
   assert.equal(first.reused, false);
   assert.equal(first.job.status, "queued");
   assert.equal(first.job.prompt, "赛博雨夜电子乐");
-  assert.equal(first.job.aigcWatermarkEnabled, true);
+  assert.equal(first.job.aigcWatermarkEnabled, false);
   assert.equal(first.job.attemptCount, 1);
   assert.equal(first.job.costEstimate, 0.2);
   assert.equal(first.job.providerTaskId, "task-1");
   assert.equal(h.provider.createInputs.length, 1);
-  assert.equal(h.provider.createInputs[0].enableAigcWatermark, true);
-  assert.equal(h.service.toPublicJob(first.job).aigcWatermarkEnabled, true);
+  assert.equal(h.provider.createInputs[0].enableAigcWatermark, false);
+  assert.equal(h.service.toPublicJob(first.job).aigcWatermarkEnabled, false);
 
   const second = await h.service.createJob({
     userId: "u1",
@@ -239,6 +239,43 @@ test("audio outside 45-60s auto-retries once, then fails without upload or quota
   assert.deepEqual(await h.service.getQuota("u5"), { limit: 3, used: 0, remaining: 3 });
   assert.equal(h.notifications.length, 1);
   assert.equal(h.notifications[0].payload.status, "failed");
+});
+
+test("audible watermark defaults to off across initial and duration-retry submits; env or config can opt in", async () => {
+  assert.equal(getGenerationRuntimeConfig({}).aigcWatermarkEnabled, false);
+  assert.equal(getGenerationRuntimeConfig({ GENERATION_AIGC_WATERMARK: "1" }).aigcWatermarkEnabled, true);
+
+  const h = makeHarness();
+  const { job } = await h.service.createJob({
+    userId: "u-no-wm",
+    prompt: "默认无语音水印重生成验证",
+    makeInstrumental: false,
+    clientRequestId: "req-no-wm-0001",
+  });
+  assert.equal(job.aigcWatermarkEnabled, false);
+  const shortUrl = "https://provider.example.test/no-wm-short.wav";
+  const goodUrl = "https://provider.example.test/no-wm-good.wav";
+  h.audioByUrl.set(shortUrl, makeWav(20_000));
+  h.audioByUrl.set(goodUrl, makeWav(52_000));
+  h.provider.getTaskImpl = async (taskId) =>
+    taskId === "task-1"
+      ? { taskId, status: "SUCCEEDED" as const, audioUrl: shortUrl, durationSeconds: 20 }
+      : { taskId, status: "SUCCEEDED" as const, audioUrl: goodUrl, durationSeconds: 52 };
+
+  await h.service.getJob("u-no-wm", job.id); // triggers duration retry to task-2
+  assert.equal(h.provider.createInputs.length, 2);
+  assert.equal(h.provider.createInputs[0].enableAigcWatermark, false);
+  assert.equal(h.provider.createInputs[1].enableAigcWatermark, false, "retry submit must not re-enable watermark");
+
+  const hOn = makeHarness({ config: { aigcWatermarkEnabled: true } });
+  const { job: onJob } = await hOn.service.createJob({
+    userId: "u-wm-on",
+    prompt: "显式开启水印",
+    makeInstrumental: true,
+    clientRequestId: "req-wm-on-0001",
+  });
+  assert.equal(onJob.aigcWatermarkEnabled, true);
+  assert.equal(hOn.provider.createInputs[0].enableAigcWatermark, true);
 });
 
 test("content duration inside 45-60s passes despite ~2.3s watermark tail pushing file length past 60s", async () => {

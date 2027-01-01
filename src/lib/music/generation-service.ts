@@ -248,6 +248,8 @@ export interface GenerationRuntimeConfig {
   globalConcurrencyLimit?: number;
   /** Append 45–60s target duration guidance to style prompt (default true). */
   durationPromptEnabled?: boolean;
+  /** Append audible spoken AIGC watermark tail ("当前内容由AI生成") via provider param (default false). */
+  aigcWatermarkEnabled?: boolean;
 }
 
 function readPositiveInt(
@@ -334,6 +336,7 @@ export function getGenerationRuntimeConfig(
     maxDurationRetries: readPositiveInt(env.GENERATION_DURATION_RETRY_MAX, 1, 0, 2),
     globalConcurrencyLimit: readPositiveInt(env.GENERATION_GLOBAL_CONCURRENCY_LIMIT, 4, 1, 4),
     durationPromptEnabled: env.GENERATION_DURATION_PROMPT_ENABLED !== "0",
+    aigcWatermarkEnabled: env.GENERATION_AIGC_WATERMARK === "1",
   };
 }
 
@@ -610,7 +613,7 @@ export class GenerationService {
         makeInstrumental: input.makeInstrumental,
         customLyrics: customLyricsText,
         lyricSource,
-        aigcWatermarkEnabled: true,
+        aigcWatermarkEnabled: this.config.aigcWatermarkEnabled ?? false,
         requestedDurationMinMs: HAPPYSHRIMP_DEFAULT_DURATION_MIN_MS,
         requestedDurationMaxMs: HAPPYSHRIMP_DEFAULT_DURATION_MAX_MS,
         attemptCount: 0,
@@ -644,7 +647,12 @@ export class GenerationService {
     }
     const job = reserved.job;
 
-    const submitted = await this.submitCreateTask(providerPrompt, input.makeInstrumental, customLyricsText);
+    const submitted = await this.submitCreateTask(
+      providerPrompt,
+      input.makeInstrumental,
+      customLyricsText,
+      job.aigcWatermarkEnabled
+    );
     if (submitted.ok) {
       const providerStatus = submitted.status;
       const mapped = mapProviderStatusToJobStatus(providerStatus);
@@ -711,7 +719,8 @@ export class GenerationService {
   private async submitCreateTask(
     prompt: string,
     makeInstrumental: boolean,
-    customLyrics?: string | null
+    customLyrics?: string | null,
+    enableAigcWatermark = false
   ): Promise<SubmitCreateTaskResult> {
     const client = this.requireClient();
     const acquiredAt = this.now();
@@ -734,7 +743,7 @@ export class GenerationService {
         const result = await client.createTask({
           prompt,
           makeInstrumental,
-          enableAigcWatermark: true,
+          enableAigcWatermark,
           ...(customLyrics ? { customLyrics } : {}),
         });
         await this.providerBreaker.recordSuccess(this.now());
@@ -1451,7 +1460,12 @@ export class GenerationService {
       job.requestedDurationMinMs,
       job.requestedDurationMaxMs
     );
-    const submitted = await this.submitCreateTask(providerPrompt, job.makeInstrumental, job.customLyrics);
+    const submitted = await this.submitCreateTask(
+      providerPrompt,
+      job.makeInstrumental,
+      job.customLyrics,
+      job.aigcWatermarkEnabled
+    );
     if (submitted.ok) {
       const mapped = mapProviderStatusToJobStatus(submitted.status);
       const status: GenerationJobStatus = mapped === "succeeded" ? "generating" : mapped;

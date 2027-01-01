@@ -47,6 +47,17 @@ test("createTask omits input.lyrics when customLyrics is absent", async () => {
   assert.equal("lyrics" in payload.input, false);
 });
 
+test("createTask defaults enable_aigc_watermark to false unless explicitly enabled", async () => {
+  const { fetchImpl, calls } = makeFetchMock();
+  const client = createHappyShrimpClient({ apiKey: "k", workspaceId: "ws-test1" }, fetchImpl);
+  await client.createTask({ prompt: "雨夜女声", makeInstrumental: false });
+  await client.createTask({ prompt: "雨夜女声", makeInstrumental: false, enableAigcWatermark: true });
+  const p0 = JSON.parse(String(calls[0].init?.body));
+  const p1 = JSON.parse(String(calls[1].init?.body));
+  assert.equal(p0.parameters.enable_aigc_watermark, false);
+  assert.equal(p1.parameters.enable_aigc_watermark, true);
+});
+
 test("createTask rejects instrumental + customLyrics and lyrics >5000 chars before any network call", async () => {
   const { fetchImpl, calls } = makeFetchMock();
   const client = createHappyShrimpClient({ apiKey: "k", workspaceId: "ws-test1" }, fetchImpl);
