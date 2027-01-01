@@ -1,0 +1,3 @@
+CREATE INDEX "generation_jobs_active_created_idx" ON "generation_jobs" USING btree ("created_at") WHERE "generation_jobs"."status" in ('queued', 'generating');--> statement-breakpoint
+CREATE INDEX "tracks_visible_created_ms_id_idx" ON "tracks" USING btree (date_trunc('milliseconds', "created_at") desc,"id" desc) WHERE "tracks"."status" = 'visible';--> statement-breakpoint
+CREATE INDEX "tracks_visible_feed_hot_idx" ON "tracks" USING btree ("likes_count" desc,date_trunc('milliseconds', "created_at") desc,"id" desc) WHERE "tracks"."status" = 'visible';

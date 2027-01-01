@@ -5,7 +5,7 @@ import {
   getViewerTrackFlags,
   stripTrackSecrets,
 } from "@/lib/db/queries";
-import { resolveTrackPlayback } from "@/lib/music/playback";
+import { resolveTrackPlayback, sharedPlaybackSignedUrlCache } from "@/lib/music/playback";
 import { DEFAULT_SIGNED_URL_TTL_SEC, getAudioStorage } from "@/lib/music/audio-storage";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -43,7 +43,7 @@ export async function GET(
         audioSource: track.audioSource === "ai" ? "ai" : track.audioSource === "imported" ? "imported" : "local_synth",
         audioStorageKey: track.audioStorageKey,
       },
-      { storage: getAudioStorage(), ttlSec: DEFAULT_SIGNED_URL_TTL_SEC }
+      { storage: getAudioStorage(), ttlSec: DEFAULT_SIGNED_URL_TTL_SEC, signedUrlCache: sharedPlaybackSignedUrlCache }
     );
     return NextResponse.json(
       {

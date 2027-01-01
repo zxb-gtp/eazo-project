@@ -22,7 +22,7 @@ import { TrackCard, modeNameFor } from "./track-card";
 import { FeedFilterSheet } from "./feed-filter-sheet";
 import { usePlayerLayer } from "./player-context";
 
-async function loadAllVisibleTracks(): Promise<DemoTrack[]> {
+async function loadAllVisibleTracks(onFirstPage?: (tracks: DemoTrack[]) => void): Promise<DemoTrack[]> {
   const collected = new Map<string, DemoTrack>();
   let cursor: string | null = null;
   for (let page = 0; page < 5; page++) {
@@ -30,6 +30,7 @@ async function loadAllVisibleTracks(): Promise<DemoTrack[]> {
     for (const row of res.tracks) {
       collected.set(row.id, trackToDemoTrack(row));
     }
+    if (page === 0 && onFirstPage) onFirstPage([...collected.values()]);
     if (!res.hasMore || !res.nextCursor) break;
     cursor = res.nextCursor;
   }
@@ -64,9 +65,8 @@ export function Feed() {
       setLoading(true);
       setLoadError(false);
     }
-    try {
-      const next = await loadAllVisibleTracks();
-      if (seq !== loadSeq.current) return;
+    let firstPageShown = false;
+    const applyTracksState = (next: DemoTrack[]) => {
       setTracks(next);
       // Hydrate viewer liked/reported flags from server without clobbering in-flight toggles.
       setLikedIds((prev) => {
@@ -89,10 +89,23 @@ export function Feed() {
         }
         return changed ? nextSet : prev;
       });
+    };
+    try {
+      const next = await loadAllVisibleTracks(initial
+        ? (firstTracks) => {
+            if (seq !== loadSeq.current) return;
+            firstPageShown = true;
+            applyTracksState(firstTracks);
+            setLoadError(false);
+            setLoading(false);
+          }
+        : undefined);
+      if (seq !== loadSeq.current) return;
+      applyTracksState(next);
       setLoadError(false);
     } catch {
       if (seq !== loadSeq.current) return;
-      if (initial) setLoadError(true);
+      if (initial && !firstPageShown) setLoadError(true);
     } finally {
       if (initial && seq === loadSeq.current) setLoading(false);
     }

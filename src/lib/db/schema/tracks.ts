@@ -1,4 +1,4 @@
-import type { InferSelectModel } from "drizzle-orm";
+import { sql, type InferSelectModel } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -66,6 +66,20 @@ export const tracks = pgTable(
     userIdIdx: index("tracks_user_id_idx").on(table.userId),
     statusCreatedAtIdx: index("tracks_status_created_at_idx").on(table.status, table.createdAt),
     generationJobIdx: uniqueIndex("tracks_generation_job_id_idx").on(table.generationJobId),
+    // Partial indexes matching queryTracks feed projections (report 2027-01-01, I1 + I2).
+    visibleCreatedMsIdx: index("tracks_visible_created_ms_id_idx")
+      .on(
+        sql`date_trunc('milliseconds', ${table.createdAt}) desc`,
+        sql`${table.id} desc`
+      )
+      .where(sql`${table.status} = 'visible'`),
+    visibleFeedHotIdx: index("tracks_visible_feed_hot_idx")
+      .on(
+        sql`${table.likesCount} desc`,
+        sql`date_trunc('milliseconds', ${table.createdAt}) desc`,
+        sql`${table.id} desc`
+      )
+      .where(sql`${table.status} = 'visible'`),
   })
 );
 

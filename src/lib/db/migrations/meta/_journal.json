@@ -50,6 +50,13 @@
       "when": 1798783310375,
       "tag": "0006_wild_ares",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798821679497,
+      "tag": "0007_perf_feed_active_indexes",
+      "breakpoints": true
     }
   ]
 }

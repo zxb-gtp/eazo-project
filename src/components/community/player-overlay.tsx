@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { DemoTrack } from "@/lib/tracks/demo-track";
 import { fetchTrackById } from "@/lib/api/tracks";
 import { encodeWav16Bit, renderDeterministicSynth } from "@/lib/game/synth-render";
+import { getSharedWavPreviewCache } from "@/lib/game/wav-preview-cache";
 import { formatPlayerClock, type PlayerComment } from "@/lib/tracks/player-model";
 import { SheetPortal } from "@/components/layout/sheet-portal";
 import { showDemoToast } from "@/components/layout/demo-toast";
@@ -220,16 +221,24 @@ export function PlayerOverlay({
         }
         try {
           const durationSec = Math.min(90, Math.max(10, fallbackDuration));
-          const pcm = renderDeterministicSynth({
-            bpm: track.bpm,
-            seed: track.chartSeed || 1,
-            durationSec,
-            sampleRate: 22050,
-          });
-          const wav = encodeWav16Bit(pcm.left, pcm.right, pcm.sampleRate);
-          const copy = new Uint8Array(wav.byteLength);
-          copy.set(wav);
-          const objectUrl = URL.createObjectURL(new Blob([copy.buffer], { type: "audio/wav" }));
+          const wav = getSharedWavPreviewCache().getOrRender(
+            {
+              bpm: track.bpm,
+              seed: track.chartSeed || 1,
+              durationSec,
+              sampleRate: 22050,
+            },
+            () => {
+              const pcm = renderDeterministicSynth({
+                bpm: track.bpm,
+                seed: track.chartSeed || 1,
+                durationSec,
+                sampleRate: 22050,
+              });
+              return encodeWav16Bit(pcm.left, pcm.right, pcm.sampleRate);
+            },
+          );
+          const objectUrl = URL.createObjectURL(new Blob([wav as unknown as BlobPart], { type: "audio/wav" }));
           if (cancelled) {
             URL.revokeObjectURL(objectUrl);
             return;

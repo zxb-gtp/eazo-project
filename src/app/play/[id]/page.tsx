@@ -3,7 +3,7 @@ import { RhythmGame, type GameTrack } from "@/components/rhythm/rhythm-game";
 import { getTrackById } from "@/lib/db/queries";
 import { DEFAULT_TEMPLATE_ID } from "@/lib/game/templates";
 import { DEFAULT_SIGNED_URL_TTL_SEC, getAudioStorage } from "@/lib/music/audio-storage";
-import { resolveTrackPlayback } from "@/lib/music/playback";
+import { resolveTrackPlayback, sharedPlaybackSignedUrlCache } from "@/lib/music/playback";
 import { previewMockEnabled } from "@/lib/preview-mock";
 
 function toInt(value: string | undefined, fallback: number): number {
@@ -66,6 +66,7 @@ export default async function PlayPage({
     {
       storage: getAudioStorage(),
       ttlSec: DEFAULT_SIGNED_URL_TTL_SEC,
+      signedUrlCache: sharedPlaybackSignedUrlCache,
       onSignedUrlError: () => {
         // Fallback to local synth silently in gameplay
       },

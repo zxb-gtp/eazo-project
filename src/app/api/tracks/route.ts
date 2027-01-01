@@ -15,7 +15,7 @@ import {
   withTruthfulSourceTag,
 } from "@/lib/tracks/publish-input";
 import type { GenerationTimedLyric } from "@/lib/db/schema/generation-jobs";
-import { resolveTrackPlayback } from "@/lib/music/playback";
+import { resolveTrackPlayback, sharedPlaybackSignedUrlCache } from "@/lib/music/playback";
 import { DEFAULT_SIGNED_URL_TTL_SEC, getAudioStorage } from "@/lib/music/audio-storage";
 
 /**
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
     const tracks = await Promise.all(
       page.tracks.map(async (row) => {
         const ps = row.audioSource === "ai" ? "ai" : row.audioSource === "imported" ? "imported" : "local_synth";
-        const playback = await resolveTrackPlayback({ audioSource: ps, audioStorageKey: row.audioStorageKey }, { storage, ttlSec: DEFAULT_SIGNED_URL_TTL_SEC });
+        const playback = await resolveTrackPlayback({ audioSource: ps, audioStorageKey: row.audioStorageKey }, { storage, ttlSec: DEFAULT_SIGNED_URL_TTL_SEC, signedUrlCache: sharedPlaybackSignedUrlCache });
         return {
           ...stripTrackSecrets(row),
           audioUrl: (row as { audioUrl?: string | null }).audioUrl ?? playback.audioUrl,

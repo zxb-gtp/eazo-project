@@ -1,4 +1,4 @@
-import type { InferSelectModel } from "drizzle-orm";
+import { sql, type InferSelectModel } from "drizzle-orm";
 import {
   boolean,
   doublePrecision,
@@ -94,6 +94,10 @@ export const generationJobs = pgTable(
       table.clientRequestId
     ),
     providerTaskIdx: index("generation_jobs_provider_task_idx").on(table.providerTaskId),
+    // Partial index for active-job drain/sweep filters status IN ('queued','generating') (report I4).
+    activeCreatedIdx: index("generation_jobs_active_created_idx")
+      .on(table.createdAt)
+      .where(sql`${table.status} in ('queued', 'generating')`),
   })
 );
 

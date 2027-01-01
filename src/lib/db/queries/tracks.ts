@@ -185,7 +185,7 @@ export async function queryTracks(
   }
 
   const baseWhere = buildFeedWhere(filters);
-  const [countRow] = await db.select({ value: count() }).from(tracks).where(baseWhere);
+  const countQuery = db.select({ value: count() }).from(tracks).where(baseWhere);
 
   const createdAtMs = sql`date_trunc('milliseconds', ${tracks.createdAt})`;
   const orderBy =
@@ -198,12 +198,14 @@ export async function queryTracks(
     : undefined;
   const where = cursorWhere ? and(baseWhere, cursorWhere) : baseWhere;
 
-  const rawRows = await db
+  const rowsQuery = db
     .select(baseSelect)
     .from(tracks)
     .where(where)
     .orderBy(...orderBy)
     .limit(limit + 1);
+  const [countRows, rawRows] = await Promise.all([countQuery, rowsQuery]);
+  const countRow = countRows[0];
 
   const hasMore = rawRows.length > limit;
   const pageRows = rawRows.slice(0, limit);
@@ -229,14 +231,27 @@ export async function queryTracks(
   };
 }
 
+/** Formats a JS Date into the stored wall-clock string (Drizzle parses timestamp-without-tz with "+0000"). */
+function toLocalWallTimestampLiteral(date: Date): string {
+  const pad = (n: number, width = 2) => String(n).padStart(width, "0");
+  return (
+    `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ` +
+    `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}.` +
+    `${pad(date.getUTCMilliseconds(), 3)}`
+  );
+}
+
 function buildCursorWhere(
   sort: "latest" | "hot",
   cursor: { createdAtMs: number; likesCount: number; id: string }
 ) {
   const createdAtMs = sql`date_trunc('milliseconds', ${tracks.createdAt})`;
-  // `timestamptz at time zone 'UTC'` yields a session-timezone-independent timestamp.
-  const cursorIso = new Date(cursor.createdAtMs).toISOString();
-  const cursorTs = sql`${cursorIso}::timestamptz at time zone 'UTC'`;
+  // created_at is `timestamp without time zone` and Drizzle's PgTimestamp maps it to a JS Date via
+  // `new Date(value + "+0000")` (i.e. stored wall clock == UTC fields of the Date). Format cursorMs
+  // back to that exact UTC wall clock so `latest` / `hot` keyset comparisons use one time basis in
+  // any DB session TimeZone. Inner `CAST(... AS text)` stops postgres.js from re-serializing `$1`
+  // as a `timestamptz` parameter (which would shift the wall clock by the session TimeZone).
+  const cursorTs = sql`CAST(CAST(${toLocalWallTimestampLiteral(new Date(cursor.createdAtMs))} AS text) AS timestamp)`;
   if (sort === "hot") {
     return or(
       lt(tracks.likesCount, cursor.likesCount),

@@ -32,6 +32,7 @@ import {
 } from "./generation-service";
 import { PostgresCircuitBreaker } from "./provider-circuit-breaker";
 import { createSweepThrottle, type SweepThrottle } from "./sweep-scheduler";
+import { SignedUrlCache } from "./signed-url-cache";
 
 export const drizzleGenerationStore: GenerationStore = {
   findById: getGenerationJobById,
@@ -52,6 +53,7 @@ export const drizzleGenerationStore: GenerationStore = {
 };
 
 let sharedCircuitBreaker: { key: string; breaker: PostgresCircuitBreaker } | null = null;
+const sharedSignedUrlCache = new SignedUrlCache();
 
 /**
  * Database-backed circuit breaker shared across all server instances connected
@@ -99,6 +101,7 @@ export function getGenerationService(
     storage: getAudioStorage(env),
     config,
     providerBreaker: getSharedProviderBreaker(config),
+    signedUrlCache: sharedSignedUrlCache,
     alertNotifier: createCostAlertNotifier({ webhookUrl: env.COST_ALERT_WEBHOOK_URL }),
   });
 }

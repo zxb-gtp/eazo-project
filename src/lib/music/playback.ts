@@ -1,4 +1,8 @@
 import type { AudioStorage } from "./audio-storage";
+import { SignedUrlCache } from "./signed-url-cache";
+
+/** Shared signed-URL cache for track playback resolution across server requests. */
+export const sharedPlaybackSignedUrlCache = new SignedUrlCache({ maxEntries: 500 });
 
 export type PlaybackAudioSource = "local_synth" | "ai" | "imported";
 
@@ -37,6 +41,7 @@ export async function resolveTrackPlayback(
   deps: {
     storage: AudioStorage | null;
     ttlSec: number;
+    signedUrlCache?: SignedUrlCache;
     onSignedUrlError?: (error: unknown) => void;
   }
 ): Promise<TrackPlaybackResolution> {
@@ -66,7 +71,9 @@ export async function resolveTrackPlayback(
     };
   }
   try {
-    const url = await deps.storage.getSignedUrl(storageKey, deps.ttlSec);
+    const url = deps.signedUrlCache
+      ? (await deps.signedUrlCache.getOrCreate(storageKey, deps.ttlSec, () => deps.storage!.getSignedUrl(storageKey, deps.ttlSec))).url
+      : await deps.storage.getSignedUrl(storageKey, deps.ttlSec);
     if (!url) throw new Error("empty_signed_url");
     return { audioSource: "ai", audioUrl: url, audioFallback: false, degradeReason: null };
   } catch (error) {
