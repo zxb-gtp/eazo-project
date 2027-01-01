@@ -1280,10 +1280,15 @@ export class GenerationService {
 
     const parsed = parseAudioDurationMs(bytes, result.audioUrl);
     const providerDurationMs =
-      typeof result.durationSeconds === "number" && Number.isFinite(result.durationSeconds)
+      typeof result.durationSeconds === "number" &&
+      Number.isFinite(result.durationSeconds) &&
+      result.durationSeconds > 0
         ? Math.round(result.durationSeconds * 1000)
         : null;
-    const durationMs = parsed.durationMs ?? providerDurationMs;
+    // HappyShrimp appends an audible AIGC watermark tail (~2.3s) after the song.
+    // Validate against provider content duration when present so a 58-59s song
+    // is not retried (and billed again) solely because of the appended tail.
+    const durationCheckMs = providerDurationMs ?? parsed.durationMs;
     const format: AudioFormat =
       parsed.format ?? (result.audioUrl.toLowerCase().includes(".wav") ? "wav" : "mp3");
 
@@ -1294,7 +1299,7 @@ export class GenerationService {
         actualDurationMs: null,
       });
     }
-    if (durationMs === null || durationMs <= 0) {
+    if (durationCheckMs === null || durationCheckMs <= 0) {
       return this.handleInvalidAudio(job, nowDate, {
         code: "AUDIO_INVALID",
         message: "Generated audio duration could not be determined",
@@ -1303,17 +1308,23 @@ export class GenerationService {
     }
     if (
       !isDurationWithinRange(
-        durationMs,
+        durationCheckMs,
         job.requestedDurationMinMs,
         job.requestedDurationMaxMs
       )
     ) {
+      const fileDurationMs = parsed.durationMs;
       return this.handleInvalidAudio(job, nowDate, {
         code: "AUDIO_DURATION_OUT_OF_RANGE",
-        message: `Audio duration ${durationMs}ms is outside the accepted range`,
-        actualDurationMs: durationMs,
+        message:
+          fileDurationMs !== null && fileDurationMs !== durationCheckMs
+            ? `Audio duration ${durationCheckMs}ms content (${fileDurationMs}ms file) is outside the accepted range`
+            : `Audio duration ${durationCheckMs}ms is outside the accepted range`,
+        actualDurationMs: durationCheckMs,
       });
     }
+    const playbackDurationMs =
+      parsed.durationMs !== null && parsed.durationMs > 0 ? parsed.durationMs : durationCheckMs;
 
     const storage = this.storage;
     if (!storage) {
@@ -1346,7 +1357,7 @@ export class GenerationService {
           customLyrics: job.customLyrics,
           providerLyrics: result.lyrics,
           providerTimedLyrics,
-          durationMs,
+          durationMs: playbackDurationMs,
         })
       : { lyrics: sanitizeLyrics(result.lyrics), timedLyrics: providerTimedLyrics };
 
@@ -1356,7 +1367,7 @@ export class GenerationService {
       audioStorageKey: storageKey,
       audioFormat: format,
       audioSizeBytes: bytes.length,
-      actualDurationMs: durationMs,
+      actualDurationMs: playbackDurationMs,
       lyrics: lyricResult.lyrics,
       timedLyrics: lyricResult.timedLyrics,
       consecutivePollFailures: 0,

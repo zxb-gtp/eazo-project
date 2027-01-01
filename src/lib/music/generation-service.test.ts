@@ -241,6 +241,61 @@ test("audio outside 45-60s auto-retries once, then fails without upload or quota
   assert.equal(h.notifications[0].payload.status, "failed");
 });
 
+test("content duration inside 45-60s passes despite ~2.3s watermark tail pushing file length past 60s", async () => {
+  const h = makeHarness();
+  const { job } = await h.service.createJob({
+    userId: "u-wm-pass",
+    prompt: "接近60秒正歌带水印尾音",
+    makeInstrumental: false,
+    clientRequestId: "req-wm-pass-01",
+  });
+  const audioUrl = "https://provider.example.test/wm-585.wav";
+  // Real observed watermark tail is ~2.27s: 58.5s song -> 60.8s MP3 file.
+  h.audioByUrl.set(audioUrl, makeWav(60_800));
+  h.provider.getTaskImpl = async (taskId) => ({
+    taskId,
+    status: "SUCCEEDED",
+    audioUrl,
+    durationSeconds: 58.5,
+  });
+
+  const done = await h.service.getJob("u-wm-pass", job.id);
+  assert.equal(done.status, "succeeded");
+  assert.equal(done.durationRetryCount, 0);
+  assert.equal(h.provider.createInputs.length, 1, "must not submit a second paid task for watermark tail");
+  assert.equal(done.costEstimate, 0.2);
+  // Stored playback duration still reflects the actual audio file length.
+  assert.equal(done.actualDurationMs, 60_800);
+  assert.equal(h.storage.objects.size, 1);
+});
+
+test("content duration below 45s still retries even if watermark tail pushes file length above 45s", async () => {
+  const h = makeHarness();
+  const { job } = await h.service.createJob({
+    userId: "u-wm-short",
+    prompt: "正歌44秒加水印超过45秒",
+    makeInstrumental: true,
+    clientRequestId: "req-wm-short-01",
+  });
+  const audioUrl = "https://provider.example.test/wm-44.wav";
+  h.audioByUrl.set(audioUrl, makeWav(46_300));
+  h.provider.getTaskImpl = async (taskId) => ({
+    taskId,
+    status: "SUCCEEDED",
+    audioUrl,
+    durationSeconds: 44,
+  });
+
+  const retrying = await h.service.getJob("u-wm-short", job.id);
+  assert.equal(retrying.status, "queued");
+  assert.equal(retrying.providerTaskId, "task-2");
+  assert.equal(retrying.durationRetryCount, 1);
+  assert.equal(retrying.actualDurationMs, 44_000);
+  assert.equal(retrying.costEstimate, 0.4);
+  assert.equal(h.provider.createInputs.length, 2);
+  assert.equal(h.storage.objects.size, 0);
+});
+
 test("transient storage failure keeps job generating and recovers without a second paid task", async () => {
   const h = makeHarness();
   const { job } = await h.service.createJob({
