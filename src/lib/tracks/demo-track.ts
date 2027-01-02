@@ -7,6 +7,8 @@
 import type { Track } from "@/lib/db/schema/tracks";
 import { templateById } from "@/lib/game/templates";
 import { bpmBucket, clamp, diffBucket, hashStr } from "@/lib/ui/demo-format";
+import { getTrackGenres, getTrackMoods } from "@/lib/tracks/genre-mood";
+import type { GenreFilter, MoodFilter, PlayFilter, VocalFilter } from "@/lib/tracks/genre-mood";
 
 export type DemoAudioSource = "ai" | "local_synth" | "imported";
 export type DemoChartMode = "lane" | "trackless" | "ring";
@@ -40,8 +42,9 @@ export interface DemoTrack {
   reported?: boolean;
   coverSeed: number;
   chartSeed: number;
+  mark?: string;
   createdAt: number;
-  status: "visible" | "hidden";
+  status: "visible" | "private" | "hidden";
   prompt: string;
   hasVocals: boolean;
   lyrics: DemoLyricLine[] | null;
@@ -51,6 +54,11 @@ export interface DemoTrack {
   followingAuthor?: boolean;
   lyricSource?: string | null;
   lyricEdited?: boolean;
+  lyricConfirmed?: boolean;
+  gameEnabled?: boolean;
+  previewed?: boolean;
+  genres?: string[];
+  moods?: string[];
   phaseSec?: number | null;
 }
 
@@ -67,9 +75,21 @@ export interface FeedFilterState {
   mode: "all" | DemoChartMode;
   difficulty: FilterBucket;
   bpm: FilterBucket;
+  genre?: GenreFilter;
+  vocals?: VocalFilter;
+  mood?: MoodFilter;
+  play?: PlayFilter;
 }
 
-export const DEFAULT_FILTERS: FeedFilterState = { mode: "all", difficulty: "all", bpm: "all" };
+export const DEFAULT_FILTERS: FeedFilterState = {
+  mode: "all",
+  difficulty: "all",
+  bpm: "all",
+  genre: "all",
+  vocals: "all",
+  mood: "all",
+  play: "all",
+};
 
 export function effectiveLanes(tpl: Pick<ChartTemplateState, "mode" | "lanes">): number {
   return tpl.mode === "lane" ? tpl.lanes : tpl.mode === "trackless" ? 8 : 12;
@@ -176,6 +196,7 @@ export function applyLikeToDemoTrack(
 /** Converts a persisted Track row into the view model (real lyrics/timings, no fabricated text). */
 export function trackToDemoTrack(
   t: Track & {
+    mark?: string | null;
     audioUrl?: string | null;
     coverUrl?: string | null;
     followingAuthor?: boolean;
@@ -217,8 +238,14 @@ export function trackToDemoTrack(
     reported: Boolean(t.reported),
     coverSeed: t.coverSeed ?? 0,
     chartSeed: t.chartSeed ?? 1,
+    ...(t.mark ? { mark: t.mark } : {}),
     createdAt: toTimestamp(t.createdAt as Date | string),
-    status: t.status === "hidden" ? "hidden" : "visible",
+    status: t.status === "hidden" ? "hidden" : t.status === "private" ? "private" : "visible",
+    gameEnabled: t.gameEnabled !== false,
+    previewed: Boolean(t.previewedAt),
+    lyricConfirmed: Boolean(t.lyricConfirmed),
+    ...(Array.isArray(t.genres) ? { genres: t.genres } : {}),
+    ...(Array.isArray(t.moods) ? { moods: t.moods } : {}),
     prompt: t.prompt || "",
     hasVocals,
     lyrics,
@@ -231,19 +258,31 @@ export function trackToDemoTrack(
   };
 }
 
-/** Exact Demo getFilteredTracks logic. */
+/** Client mirror of the server feed filter (only visible tracks; pure ignores mode/difficulty). */
 export function filterDemoTracks(
   tracks: readonly DemoTrack[],
   filters: FeedFilterState,
   query: string,
   sort: FeedSort
 ): DemoTrack[] {
-  let list = tracks.filter((t) => t.status !== "hidden");
-  if (filters.mode !== "all") list = list.filter((t) => t.mode === filters.mode);
-  if (filters.difficulty !== "all") list = list.filter((t) => diffBucket(t.difficulty) === filters.difficulty);
+  const genre = filters.genre ?? "all";
+  const vocals = filters.vocals ?? "all";
+  const mood = filters.mood ?? "all";
+  const play = filters.play ?? "all";
+  let list = tracks.filter((t) => t.status === "visible");
+  if (genre !== "all") list = list.filter((t) => (t.genres ?? getTrackGenres(t)).includes(genre));
+  if (mood !== "all") list = list.filter((t) => (t.moods ?? getTrackMoods(t)).includes(mood));
+  if (vocals !== "all") list = list.filter((t) => (vocals === "vocal" ? t.hasVocals : !t.hasVocals));
+  if (play !== "all") {
+    list = list.filter((t) => (play === "playable" ? t.gameEnabled !== false : t.gameEnabled === false));
+  }
+  if (play !== "pure") {
+    if (filters.mode !== "all") list = list.filter((t) => t.mode === filters.mode);
+    if (filters.difficulty !== "all") list = list.filter((t) => diffBucket(t.difficulty) === filters.difficulty);
+  }
   if (filters.bpm !== "all") list = list.filter((t) => bpmBucket(t.bpm) === filters.bpm);
   const q = String(query || "").trim().toLowerCase();
-  if (q) list = list.filter((t) => [t.title, t.artist, ...(t.tags || [])].join(" ").toLowerCase().includes(q));
+  if (q) list = list.filter((t) => [t.title, t.artist, t.prompt || "", ...(t.tags || [])].join(" ").toLowerCase().includes(q));
   return [...list].sort((a, b) =>
     sort === "hot" ? b.likes - a.likes || b.createdAt - a.createdAt : b.createdAt - a.createdAt
   );
@@ -330,6 +369,7 @@ export interface BuildDraftInput {
   aiLyrics?: string | null;
   aiTimedLyrics?: readonly { text: string; startMs: number; endMs: number }[] | null;
   generationJobId?: string | null;
+  gameEnabled?: boolean;
   labels?: TitleLabels;
   tagLabels?: { ai: string; local: string; imported: string; importTag: string };
   now?: number;
@@ -401,6 +441,7 @@ export function buildDemoDraftTrack(input: BuildDraftInput): DemoTrack & { publi
     prompt,
     hasVocals,
     lyrics,
+    gameEnabled: input.gameEnabled !== false,
     published: false,
     ...(typeof input.filePhaseSec === "number" && Number.isFinite(input.filePhaseSec)
       ? { phaseSec: input.filePhaseSec }

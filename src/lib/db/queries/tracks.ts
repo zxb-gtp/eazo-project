@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, ilike, inArray, lt, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike, inArray, isNotNull, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { db } from "../client";
 import { trackLikes } from "../schema/track-likes";
 import { trackReports } from "../schema/track-reports";
@@ -27,6 +27,7 @@ import {
   escapeLikePattern,
   FEED_MAX_LIMIT,
 } from "@/lib/community/feed-query";
+import { getTrackGenres, getTrackMoods } from "@/lib/tracks/genre-mood";
 
 export type TrackWithLike = Track & {
   liked: boolean;
@@ -69,6 +70,11 @@ const baseSelect = {
   status: tracks.status,
   hiddenAt: tracks.hiddenAt,
   hiddenReason: tracks.hiddenReason,
+  gameEnabled: tracks.gameEnabled,
+  previewedAt: tracks.previewedAt,
+  genres: tracks.genres,
+  moods: tracks.moods,
+  lyricConfirmed: tracks.lyricConfirmed,
   createdAt: tracks.createdAt,
 };
 
@@ -103,23 +109,50 @@ const CHART_MODES: readonly ChartMode[] = ["lane", "trackless", "ring"];
  */
 function buildFeedWhere(filters: FeedFilters) {
   const conditions = [eq(tracks.status, "visible")];
+  const play = filters.play ?? "all";
+  const genre = filters.genre ?? "all";
+  const vocals = filters.vocals ?? "all";
+  const mood = filters.mood ?? "all";
 
-  if (filters.mode !== "all") {
-    const ids = templateIdsForMode(filters.mode);
-    if (filters.mode === FALLBACK_TEMPLATE_MODE) {
-      // Unknown/missing template ids resolve to the default template (lane).
-      const known = CHART_MODES.flatMap((mode) => templateIdsForMode(mode));
-      conditions.push(
-        or(inArray(tracks.templateId, ids), notInArray(tracks.templateId, known))!
-      );
-    } else {
-      conditions.push(inArray(tracks.templateId, ids));
-    }
+  if (genre !== "all") {
+    conditions.push(sql`${genre} = ANY(${tracks.genres})`);
+  }
+  if (vocals === "vocal") {
+    conditions.push(eq(tracks.hasVocals, true));
+  } else if (vocals === "instrumental") {
+    conditions.push(eq(tracks.hasVocals, false));
+  }
+  if (mood !== "all") {
+    conditions.push(sql`${mood} = ANY(${tracks.moods})`);
+  }
+  if (play === "playable") {
+    conditions.push(eq(tracks.gameEnabled, true));
+  } else if (play === "pure") {
+    conditions.push(eq(tracks.gameEnabled, false));
   }
 
-  if (filters.difficulty !== "all") {
-    const [min, max] = DIFFICULTY_RANGES[filters.difficulty];
-    conditions.push(gte(tracks.difficulty, min), lte(tracks.difficulty, max));
+  // Mirrors HTML getFilteredTracks: mode/difficulty are ignored when play === 'pure',
+  // and only match playable (gameEnabled !== false) tracks otherwise.
+  if (play !== "pure") {
+    if (filters.mode !== "all") {
+      conditions.push(eq(tracks.gameEnabled, true));
+      const ids = templateIdsForMode(filters.mode);
+      if (filters.mode === FALLBACK_TEMPLATE_MODE) {
+        // Unknown/missing template ids resolve to the default template (lane).
+        const known = CHART_MODES.flatMap((mode) => templateIdsForMode(mode));
+        conditions.push(
+          or(inArray(tracks.templateId, ids), notInArray(tracks.templateId, known))!
+        );
+      } else {
+        conditions.push(inArray(tracks.templateId, ids));
+      }
+    }
+
+    if (filters.difficulty !== "all") {
+      conditions.push(eq(tracks.gameEnabled, true));
+      const [min, max] = DIFFICULTY_RANGES[filters.difficulty];
+      conditions.push(gte(tracks.difficulty, min), lte(tracks.difficulty, max));
+    }
   }
 
   if (filters.bpm !== "all") {
@@ -134,6 +167,7 @@ function buildFeedWhere(filters: FeedFilters) {
       or(
         ilike(tracks.title, pattern),
         ilike(tracks.artist, pattern),
+        ilike(tracks.prompt, pattern),
         sql`array_to_string(${tracks.tags}, ' ') ILIKE ${pattern}`
       )!
     );
@@ -161,6 +195,10 @@ export async function queryTracks(
     difficulty: opts.difficulty ?? "all",
     bpm: opts.bpm ?? "all",
     keyword: opts.keyword ?? "",
+    genre: opts.genre ?? "all",
+    vocals: opts.vocals ?? "all",
+    mood: opts.mood ?? "all",
+    play: opts.play ?? "all",
   };
   const limit = clampFeedLimit(opts.limit);
   const cursor = decodeFeedCursor(opts.cursor, filters.sort);
@@ -379,6 +417,9 @@ export async function createTrack(data: {
   timedLyrics?: GenerationTimedLyric[] | null;
   lyricSource?: string | null;
   lyricEdited?: boolean;
+  status?: string;
+  gameEnabled?: boolean;
+  lyricConfirmed?: boolean;
 }): Promise<Track> {
   const rows = await db
     .insert(tracks)
@@ -408,6 +449,11 @@ export async function createTrack(data: {
       timedLyrics: data.timedLyrics ?? null,
       lyricSource: data.lyricSource ?? null,
       lyricEdited: data.lyricEdited ?? false,
+      status: data.status ?? "private",
+      gameEnabled: data.gameEnabled ?? true,
+      lyricConfirmed: data.lyricConfirmed ?? false,
+      genres: getTrackGenres({ tags: data.tags, prompt: data.prompt ?? null, title: data.title }),
+      moods: getTrackMoods({ tags: data.tags, prompt: data.prompt ?? null, title: data.title }),
     })
     .returning();
   return rows[0];
@@ -456,6 +502,52 @@ export async function listTopLikedTracks(limit = 3): Promise<Track[]> {
     .limit(Math.min(Math.max(limit, 1), 10));
 }
 
+/** Idempotent owner-only preview marker; never clears an earlier preview timestamp. */
+export async function recordTrackPreview(
+  userId: string,
+  trackId: string
+): Promise<{ previewedAt: Date } | null> {
+  if (!UUID_RE.test(trackId) || !userId) return null;
+  const rows = await db
+    .update(tracks)
+    .set({ previewedAt: sql`COALESCE(${tracks.previewedAt}, now())` })
+    .where(and(eq(tracks.id, trackId), eq(tracks.userId, userId), ne(tracks.status, "hidden")))
+    .returning({ previewedAt: tracks.previewedAt });
+  const ts = rows[0]?.previewedAt;
+  return ts ? { previewedAt: ts } : null;
+}
+
+/**
+ * Atomic owner-only title / visibility update.
+ * - Never matches `status = 'hidden'` when changing status (cannot undo moderation takedown).
+ * - Setting `visible` requires a persisted `previewed_at` (already-visible tracks stay visible).
+ * Returns null when not found, not owned, or guarded by moderation/preview rules.
+ */
+export async function updateMyTrack(
+  userId: string,
+  trackId: string,
+  patch: { title?: string; status?: "private" | "visible" }
+): Promise<Track | null> {
+  if (!UUID_RE.test(trackId) || !userId) return null;
+  const conds = [eq(tracks.id, trackId), eq(tracks.userId, userId)];
+  if (patch.status !== undefined) {
+    conds.push(ne(tracks.status, "hidden"));
+    if (patch.status === "visible") {
+      conds.push(or(isNotNull(tracks.previewedAt), eq(tracks.status, "visible"))!);
+    }
+  }
+  const values: Partial<typeof tracks.$inferInsert> = {};
+  if (patch.title !== undefined) values.title = patch.title;
+  if (patch.status !== undefined) values.status = patch.status;
+  if (Object.keys(values).length === 0) return null;
+  const rows = await db
+    .update(tracks)
+    .set(values)
+    .where(and(...conds))
+    .returning();
+  return rows[0] ?? null;
+}
+
 /**
  * Toggles a like for (userId, trackId) and keeps tracks.likesCount in sync.
  * Serialized per (user, track) in one transaction with the track row locked,
@@ -476,7 +568,15 @@ export async function toggleTrackLike(
     const lockedTracks = await tx
       .select({ id: tracks.id })
       .from(tracks)
-      .where(and(eq(tracks.id, trackId), eq(tracks.status, "visible")))
+      .where(
+        and(
+          eq(tracks.id, trackId),
+          or(
+            eq(tracks.status, "visible"),
+            and(eq(tracks.status, "private"), eq(tracks.userId, userId))
+          )
+        )
+      )
       .limit(1)
       .for("update");
     if (!lockedTracks.length) return null;

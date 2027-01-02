@@ -1,6 +1,6 @@
 /**
  * Pure view helpers for the Demo "Track detail / player layer" (#player-layer).
- * Mirrors Demo playerSourceShort / playerSlides / playerReplies / playerCredits (lines 1737-1775).
+ * Mirrors Demo playerSourceShort / playerSlides / playerReplies / playerCredits.
  */
 
 import type { DemoTrack } from "./demo-track";
@@ -86,12 +86,14 @@ export function seedComments(t: Translate, track: DemoTrack): PlayerComment[] {
         ? t("player.c4LocalText")
         : t("player.c4AiText", { bpm: track.bpm });
   const playLine =
-    track.mode === "ring"
-      ? t("player.playLineRing")
-      : t("player.playLineSuffix", {
-          lead: track.hasVocals ? t("player.playLeadVocal") : t("player.playLeadPure"),
-          difficulty: track.difficulty,
-        });
+    track.gameEnabled === false
+      ? t("player.playLinePure")
+      : track.mode === "ring"
+        ? t("player.playLineRing")
+        : t("player.playLineSuffix", {
+            lead: track.hasVocals ? t("player.playLeadVocal") : t("player.playLeadPure"),
+            difficulty: track.difficulty,
+          });
   return [
     {
       user: "Luna_9",
@@ -192,12 +194,14 @@ export function playerRecommendations(track: DemoTrack, pool: readonly DemoTrack
 
 export function playerCredits(
   t: Translate,
-  track: Pick<DemoTrack, "audioSource" | "hasVocals" | "lyricSource" | "lyricEdited">
+  track: Pick<DemoTrack, "audioSource" | "hasVocals" | "lyricSource" | "lyricEdited" | "lyricConfirmed">
 ): PlayerCredits {
   if (track.audioSource === "ai") {
     let writer = t("player.writerAiVocal");
     if (track.hasVocals) {
-      if (track.lyricSource === "user") writer = t("player.writerUser");
+      if (track.lyricConfirmed) {
+        writer = track.lyricSource === "user" ? t("player.writerUserConfirmed") : t("player.writerAiConfirmed");
+      } else if (track.lyricSource === "user") writer = t("player.writerUser");
       else if (track.lyricEdited) writer = t("player.writerAiEdited");
     } else {
       writer = t("player.writerPure");

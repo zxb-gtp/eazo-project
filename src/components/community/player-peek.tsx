@@ -7,10 +7,10 @@ import { coverVariant, formatNum } from "@/lib/ui/demo-format";
 import {
   playerCounts,
   playerCredits,
+  playerSlides,
   playerSourceShort,
   type PlayerComment,
 } from "@/lib/tracks/player-model";
-import { buildRealPlayerSlides } from "./player-detail-content";
 import {
   PlayerCommentIcon,
   PlayerHeartIcon,
@@ -31,12 +31,15 @@ interface PlayerPeekProps {
  */
 export function PlayerPeek({ track, liked, comments, commentTotal }: PlayerPeekProps) {
   const { t } = useTranslation();
-  const { cv, mark } = coverVariant(track.coverSeed);
+  const { cv, mark: defaultMark } = coverVariant(track.coverSeed);
+  const mark = track.mark || defaultMark;
   const credits = playerCredits(t, track);
-  const slides = buildRealPlayerSlides(track);
+  const slides = playerSlides(t, track);
   const slide = slides[0] || { lines: [], hashtag: "" };
-  const { likeCount } = playerCounts(track, liked);
+  const { likeCount, shareCount } = playerCounts(track, liked);
   const commentCount = commentTotal ?? comments.length;
+  const isPrivate = track.status === "private";
+  const hasGame = track.gameEnabled !== false;
   return (
     <>
       <div className="player-card">
@@ -78,7 +81,7 @@ export function PlayerPeek({ track, liked, comments, commentTotal }: PlayerPeekP
           </div>
           <div className="player-card-foot">
             <span className="player-peek-replies">
-              {t("player.viewReplies", { count: Math.min(2, commentCount) })}{" "}<span>›</span>
+              {t("player.viewReplies", { count: 2 })}{" "}<span>›</span>
             </span>
           </div>
         </div>
@@ -94,7 +97,13 @@ export function PlayerPeek({ track, liked, comments, commentTotal }: PlayerPeekP
           <div className="player-chips">
             <span className="player-chip">{playerSourceShort(t, track)}</span>
             <span className="player-chip">{t("player.bpmChip", { bpm: track.bpm })}</span>
-            <span className="player-chip">{t("player.diffChip", { difficulty: track.difficulty })}</span>
+            <span className="player-chip">
+              {!hasGame
+                ? t("player.pureChip")
+                : isPrivate
+                  ? t("player.privateChip")
+                  : t("player.diffChip", { difficulty: track.difficulty })}
+            </span>
           </div>
         </div>
         <div className="player-artist-row">
@@ -105,7 +114,7 @@ export function PlayerPeek({ track, liked, comments, commentTotal }: PlayerPeekP
         <div className="player-stat-group">
           <span className="player-stat">{formatNum(likeCount)}<PlayerHeartIcon liked={liked} /></span>
           <span className="player-stat">{formatNum(commentCount)}<PlayerCommentIcon /></span>
-          <span className="player-stat"><PlayerShareIcon /></span>
+          <span className="player-stat">{formatNum(shareCount)}<PlayerShareIcon /></span>
         </div>
       </div>
       <div className="player-listen-row">

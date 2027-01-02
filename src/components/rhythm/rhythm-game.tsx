@@ -968,7 +968,7 @@ export function RhythmGame({ track, preview = false, demoSynth = false }: { trac
           <div className="hud-block right"><span className="hud-label">ACCURACY</span><span className="hud-value" id="hud-acc" ref={accRef}>100.0%</span><span className="hud-sub" id="hud-time" ref={timeRef}>{`0:00 / ${formatClock(effectiveDemoSynth ? DEMO_DURATION : demoTrack.durationMs / 1000)}`}</span></div>
         </div>
 
-        <StartOverlay hidden={overlay !== "start"} track={displayDemoTrack} keyCodes={keyCodes} onStart={startFromStartScreen} />
+        <StartOverlay hidden={overlay !== "start"} track={displayDemoTrack} keyCodes={keyCodes} demoSynth={effectiveDemoSynth} onStart={startFromStartScreen} />
         <PauseOverlay hidden={overlay !== "pause"} onResume={resumeGame} onRestart={restartGame} onExit={closeGame} />
         <CountdownOverlay hidden={overlay !== "countdown"} countdownRef={countdownRef} />
         <ResultOverlay

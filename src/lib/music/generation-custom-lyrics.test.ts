@@ -46,9 +46,21 @@ test("rejects empty/section-only, overlong or instrumental custom lyrics before 
         userId: "user-a",
         prompt: "霓虹",
         makeInstrumental: false,
-        customLyrics: "词".repeat(501),
+        customLyrics: "词".repeat(1001),
       }),
     "custom_lyrics_too_long",
+    400
+  );
+
+  await expectServiceError(
+    () =>
+      h.service.createJob({
+        userId: "user-a",
+        prompt: "霓虹",
+        makeInstrumental: false,
+        customLyrics: Array.from({ length: 33 }, (_, i) => `第${i + 1}行词`).join("\n"),
+      }),
+    "custom_lyrics_too_many_lines",
     400
   );
 
@@ -95,24 +107,22 @@ test("passes customLyrics via native field independently of 500-char style promp
   assert.equal(h.provider.createInputs[1].customLyrics, "夜色正浓");
 });
 
-test("custom lyrics flow keeps user's exact lines on completion with provider timings and exposes lyricSource", async () => {
+test("custom lyrics flow keeps user's exact 14 lines on completion with provider timings (no 8-line slice)", async () => {
   const h = makeHarness({ config: { dailyLimit: 5 } });
   const rawLines = [
-    "• 霓虹落在街角",
-    "- 我们哼着同一首歌",
+    "• 第一句霓虹落在街角",
+    "- 第二句我们哼着同一首歌",
     "[副歌]",
-    "第三句心跳对拍",
-    "第四句雨停之前",
-    "第五句路灯转弯",
-    "第六句夜色拉长",
-    "第七句别急着醒",
-    "第八句跟着节拍",
-    "第九句应该被截掉",
-    "第十句也被截掉",
+    ...Array.from({ length: 12 }, (_, i) => `确认歌词第${i + 3}句`),
   ];
   const inputRaw = rawLines.join("\n");
-  const expectedLines = parseUserLyricsLines(inputRaw);
-  assert.equal(expectedLines.length, 8);
+  const expectedLines = [
+    "第一句霓虹落在街角",
+    "第二句我们哼着同一首歌",
+    ...Array.from({ length: 12 }, (_, i) => `确认歌词第${i + 3}句`),
+  ];
+  assert.equal(parseUserLyricsLines(inputRaw).length, 14);
+  assert.equal(expectedLines.length, 14);
   const expectedText = expectedLines.join("\n");
 
   const { job } = await h.service.createJob({
@@ -152,7 +162,7 @@ test("custom lyrics flow keeps user's exact lines on completion with provider ti
   assert.equal(row?.status, "succeeded");
   assert.equal(row?.lyrics, expectedText);
   assert.equal(row?.lyricSource, "user");
-  assert.equal(row?.timedLyrics?.length, 8);
+  assert.equal(row?.timedLyrics?.length, 14);
   assert.deepEqual(
     row?.timedLyrics?.map((l) => l.text),
     expectedLines
@@ -288,4 +298,75 @@ test("vocal without customLyrics defaults to lyricSource 'ai' and keeps provider
   assert.equal(inst.job.customLyrics, null);
   assert.equal(inst.job.lyricSource, null);
   assert.equal(h.service.toPublicJob(inst.job).lyricSource, null);
+});
+
+test("confirmed AI lyrics go to native input.lyrics verbatim while keeping lyricSource='ai' and read-only output", async () => {
+  const h = makeHarness({ config: { dailyLimit: 5 } });
+  const aiLines = Array.from({ length: 14 }, (_, i) => `春风十里第${i + 1}句`);
+  const { job } = await h.service.createJob({
+    userId: "user-ai",
+    prompt: "欢快的国风音乐",
+    makeInstrumental: false,
+    customLyrics: aiLines.join("\n"),
+    lyricSource: "ai",
+    requireConfirmedLyrics: true,
+  });
+  assert.equal(job.lyricSource, "ai");
+  assert.equal(job.customLyrics, aiLines.join("\n"));
+  assert.equal(h.provider.createInputs.length, 1);
+  assert.equal(h.provider.createInputs[0].customLyrics, aiLines.join("\n"));
+  assert.equal(h.service.toPublicJob(job).lyricSource, "ai");
+
+  h.audioByUrl.set("https://cdn.example.test/ai-confirmed.wav", makeWav(53_000));
+  h.provider.getTaskImpl = async (taskId) => ({
+    taskId,
+    status: "SUCCEEDED",
+    audioUrl: "https://cdn.example.test/ai-confirmed.wav",
+    durationSeconds: 53,
+    lyrics: "上游改写的歌词不应覆盖确认词",
+    timedLyrics: aiLines.map((_, i) => ({
+      text: aiLines[i],
+      startMs: 2000 + i * 3000,
+      endMs: 4500 + i * 3000,
+    })),
+  });
+  await h.service.getJob("user-ai", job.id);
+  const row = await h.store.findById(job.id);
+  assert.equal(row?.status, "succeeded");
+  assert.equal(row?.lyricSource, "ai");
+  assert.equal(row?.lyrics, aiLines.join("\n"));
+  assert.equal(row?.timedLyrics?.length, 14);
+  assert.equal(h.service.toPublicJob(row!).lyricSource, "ai");
+});
+
+test("requireConfirmedLyrics rejects missing vocal lyrics before quota reservation and paid call", async () => {
+  const h = makeHarness();
+  await expectServiceError(
+    () =>
+      h.service.createJob({
+        userId: "user-req",
+        prompt: "欢快国风",
+        makeInstrumental: false,
+        lyricSource: "ai",
+        requireConfirmedLyrics: true,
+      }),
+    "lyrics_required",
+    400
+  );
+  await expectServiceError(
+    () =>
+      h.service.createJob({
+        userId: "user-req",
+        prompt: "欢快国风",
+        makeInstrumental: false,
+        customLyrics: "[副歌]\n",
+        lyricSource: "user",
+        requireConfirmedLyrics: true,
+      }),
+    "custom_lyrics_empty",
+    400
+  );
+  assert.equal(await quotaUsed(h, "user-req"), 0);
+  assert.equal(h.provider.createInputs.length, 0);
+  assert.equal(h.store.jobs.size, 0);
 });

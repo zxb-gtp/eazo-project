@@ -19,6 +19,7 @@ import { LocaleSyncEffect } from "@/components/i18n/locale-sync-effect";
 import { PreviewInspector } from "@/components/eazo/preview-inspector";
 import { AppShell } from "@/components/layout/app-shell";
 import { getServerLocale } from "@/lib/i18n/server-preference";
+import { previewMockEnabled } from "@/lib/preview-mock";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
 
@@ -74,6 +75,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const locale = await getServerLocale();
+  const demoMode = previewMockEnabled();
 
   return (
     <html
@@ -91,7 +93,7 @@ export default async function RootLayout({
           <EazoProvider>
             <LocaleSyncEffect />
             <UserSyncEffect />
-            <AppShell>{children}</AppShell>
+            <AppShell demoMode={demoMode}>{children}</AppShell>
             {INSPECTOR_ENABLED && <PreviewInspector />}
           </EazoProvider>
         </I18nProvider>

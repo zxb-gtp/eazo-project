@@ -2,12 +2,13 @@ import { z } from "zod";
 import { DEFAULT_TEMPLATE_ID, isValidTemplateId } from "@/lib/game/templates";
 import { buildUserTimedLyrics, parseUserLyricsLines } from "@/lib/music/user-lyrics";
 import type { GenerationTimedLyric } from "@/lib/db/schema/generation-jobs";
+import { TRACK_TITLE_MAX_CHARS } from "./update-track";
 
 const UINT32_MAX = 4_294_967_295;
 const PG_INT4_MAX = 2_147_483_647;
 
 export const createTrackSchema = z.object({
-  title: z.string().trim().min(1).max(60),
+  title: z.string().trim().min(1).max(TRACK_TITLE_MAX_CHARS),
   artist: z.string().trim().min(1).max(40).optional(),
   bpm: z.number().int().min(60).max(220),
   difficulty: z.number().int().min(1).max(12),
@@ -26,13 +27,15 @@ export const createTrackSchema = z.object({
   audioDurationMs: z.number().int().min(1_000).max(600_000).optional(),
   generationJobId: z.string().uuid().optional(),
   /**
-   * Optional post-generation lyric edit from the result card. Only applies to
-   * vocal AI tracks; omitted = keep the generation job's lyrics. Explicit
-   * override that parses to zero lines on a vocal track is rejected.
+   * Optional lyric override for legacy callers. Product flow keeps generated
+   * lyrics read-only and never sends overrides; lines are never sliced.
    */
-  lyrics: z.string().max(2_000).nullable().optional(),
+  lyrics: z.string().max(4_000).nullable().optional(),
   lyricEdited: z.boolean().optional(),
+  /** Legacy flag kept parse-compatible; public visibility requires persisted previewed_at. */
   previewConfirmed: z.boolean().optional(),
+  visibility: z.enum(["private", "visible"]).default("private"),
+  gameEnabled: z.boolean().default(true),
 });
 
 export type PublishLyricSource = "user" | "ai";
@@ -54,7 +57,7 @@ export type ResolvePublishLyricsResult =
  * Resolves the persisted lyrics metadata for `POST /api/tracks`:
  * - non-vocal tracks stay purely instrumental (`lyrics`/`lyricSource` null);
  * - omitted `overrideLyrics` preserves the generation job's lyrics and timings;
- * - an explicit override re-parses lines (HTML bullet/tag rules, max 8 lines),
+ * - an explicit override re-parses lines (HTML bullet/tag rules, never sliced),
  *   requires non-empty lines on vocal tracks, and refreshes `timedLyrics` text
  *   (keeping original timing slots when line count matches, else rebuilding
  *   deterministic timings) so clients that prefer `timedLyrics` never display

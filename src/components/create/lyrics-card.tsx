@@ -5,9 +5,8 @@ import { useTranslation } from "react-i18next";
 import type { LyricMode } from "@/lib/create/studio-session";
 import {
   LYRICS_MAX_CHARS,
-  lyricsCountText,
-  lyricsCountWarn,
-  parseLyricsInput,
+  LYRICS_MAX_LINES,
+  splitLyricsInput,
 } from "@/lib/tracks/lyrics";
 
 interface LyricsCardProps {
@@ -19,9 +18,16 @@ interface LyricsCardProps {
   onValueChange: (value: string) => void;
   onFillExample: () => void;
   onComplete: () => void;
+  onAiWrite?: () => void;
+  assistBusy?: "write" | "complete" | null;
+  disabled?: boolean;
 }
 
-/** Exact Demo #lyrics-card DOM (between #voice-row and #quota-row). */
+/**
+ * Pre-generation confirmed lyrics card (aligned with HTML blueprint #lyrics-card):
+ * - Editable draft in BOTH `ai` and `user` modes (AI writes a draft, user edits, confirms).
+ * - Never truncates input: over-limit lines/chars show an explicit red status and block generate.
+ */
 export function LyricsCard({
   visible,
   lyricMode,
@@ -31,11 +37,23 @@ export function LyricsCard({
   onValueChange,
   onFillExample,
   onComplete,
+  onAiWrite,
+  assistBusy = null,
+  disabled = false,
 }: LyricsCardProps) {
   const { t } = useTranslation();
   const isUser = lyricMode === "user";
-  const countText = lyricsCountText(t, value, parseLyricsInput(value).length);
-  const countCls = lyricsCountWarn(value) ? "lyrics-count warn" : "lyrics-count";
+  const lines = splitLyricsInput(value);
+  const n = lines.length;
+  const over = n > LYRICS_MAX_LINES || value.length > LYRICS_MAX_CHARS;
+  const statusState = n === 0 || over ? (over ? "over" : "missing") : "ready";
+  const statusText = over
+    ? t("create.lyricFlow.statusOver", { maxLines: LYRICS_MAX_LINES, maxChars: LYRICS_MAX_CHARS })
+    : n === 0
+      ? t("create.lyricFlow.statusMissing")
+      : t("create.lyricFlow.statusReady", { n });
+  const busy = assistBusy !== null || Boolean(disabled);
+
   return (
     <div className="lyrics-card" id="lyrics-card" hidden={!visible} data-el="lyrics-card">
       <div className="lyrics-head">
@@ -65,26 +83,79 @@ export function LyricsCard({
           </button>
         </div>
       </div>
-      <p className="lyrics-hint" id="lyrics-ai-hint" hidden={isUser}>{t("create.lyricsAiHint")}</p>
-      <div className="lyrics-editor-wrap" id="lyrics-editor-wrap" hidden={!isUser}>
+      <p className="lyrics-hint" id="lyrics-ai-hint">
+        {isUser ? t("create.lyricFlow.userHint") : t("create.lyricsAiHint")}
+      </p>
+      <div className={`lyrics-status-bar ${statusState}`} id="lyrics-status-bar" role="status">
+        <span className="lyrics-status-dot" aria-hidden="true"></span>
+        <span id="lyrics-status-text">{statusText}</span>
+      </div>
+      <div className="lyrics-editor-wrap" id="lyrics-editor-wrap">
         <textarea
           ref={inputRef}
           id="lyrics-input"
+          rows={7}
           maxLength={LYRICS_MAX_CHARS}
-          rows={5}
+          aria-label={t("create.lyricFlow.inputAria")}
           placeholder={t("create.lyricsPlaceholder")}
           data-el="lyrics-input"
           value={value}
-          onChange={(e) => onValueChange(e.target.value.slice(0, LYRICS_MAX_CHARS))}
+          disabled={disabled}
+          onChange={(e) => onValueChange(e.target.value)}
         ></textarea>
         <div className="lyrics-tools">
-          <span className={countCls} id="lyrics-count">{countText}</span>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span
+              className={over || value.length >= 900 ? "lyrics-count warn" : "lyrics-count"}
+              id="lyrics-count"
+            >
+              {t("lyrics.count", { n, len: value.length })}
+            </span>
+            <span
+              className="lyrics-count"
+              ref={(el) => {
+                if (el) el.setAttribute("style", "color:#7E969E");
+              }}
+            >
+              {t("create.lyricFlow.countSideHint")}
+            </span>
+          </div>
           <div className="lyrics-tool-btns">
-            <button type="button" className="lyrics-tool-btn" id="lyrics-example-btn" data-el="lyrics-example" onClick={onFillExample}>
+            {onAiWrite ? (
+              <button
+                type="button"
+                className="lyrics-tool-btn accent"
+                id="lyrics-ai-write-btn"
+                data-el="lyrics-ai-write"
+                disabled={busy}
+                onClick={onAiWrite}
+              >
+                {assistBusy === "write"
+                  ? t("create.lyricFlow.aiWriting")
+                  : n
+                    ? t("create.lyricFlow.aiRewriteBtn")
+                    : t("create.lyricFlow.aiWriteBtn")}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="lyrics-tool-btn"
+              id="lyrics-example-btn"
+              data-el="lyrics-example"
+              disabled={busy}
+              onClick={onFillExample}
+            >
               {t("create.lyricsExampleBtn")}
             </button>
-            <button type="button" className="lyrics-tool-btn" id="lyrics-complete-btn" data-el="lyrics-complete" onClick={onComplete} hidden>
-              {t("create.lyricsCompleteBtn")}
+            <button
+              type="button"
+              className="lyrics-tool-btn"
+              id="lyrics-complete-btn"
+              data-el="lyrics-complete"
+              disabled={busy}
+              onClick={onComplete}
+            >
+              {assistBusy === "complete" ? t("create.lyricFlow.completing") : t("create.lyricsCompleteBtn")}
             </button>
           </div>
         </div>

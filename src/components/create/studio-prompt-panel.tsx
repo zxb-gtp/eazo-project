@@ -1,8 +1,14 @@
 "use client";
 
-import type { RefObject } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { StudioMode } from "@/lib/create/studio-session";
+
+// The reference Demo is a single page whose hidden #prompt-panel copy and #file-name/#file-detail
+// text survive mode/tab switches. Keep the same "last painted" copy across route remounts;
+// a hard reload starts from a fresh module and falls back to the initial values.
+let lastPromptFieldMode: "ai" | "local" | null = null;
+let lastImportFileText: { name: string; detail: string } | null = null;
 
 interface StudioPromptPanelProps {
   mode: StudioMode;
@@ -13,6 +19,7 @@ interface StudioPromptPanelProps {
   onSelectFile: (file: File) => void;
   onUseSampleAudio: () => void;
   onClearImport: () => void;
+  promptAiSlot?: ReactNode;
 }
 
 export function StudioPromptPanel({
@@ -24,20 +31,29 @@ export function StudioPromptPanel({
   onSelectFile,
   onUseSampleAudio,
   onClearImport,
+  promptAiSlot,
 }: StudioPromptPanelProps) {
   const { t } = useTranslation();
 
-  const examples = [
-    { label: t("create.chip1Label"), prompt: t("create.chip1Prompt") },
-    { label: t("create.chip2Label"), prompt: t("create.chip2Prompt") },
-    { label: t("create.chip3Label"), prompt: t("create.chip3Prompt") },
-    { label: t("create.chip4Label"), prompt: t("create.chip4Prompt") },
-  ];
-
-  // Reference setCreateMode keeps the "local" prompt copy whenever mode leaves "ai"
-  // (import hides #prompt-panel, so the label/placeholder simply stay on the local copy).
-  const isLocal = mode !== "ai";
+  // Reference setCreateMode only rewrites the prompt label/placeholder in "ai" and "local" modes.
+  // Import mode hides #prompt-panel without touching them, so the previous copy stays in the DOM.
+  const [fieldMode, setFieldMode] = useState<"ai" | "local">(() =>
+    mode === "local" ? "local" : mode === "ai" ? "ai" : lastPromptFieldMode ?? "ai"
+  );
+  useEffect(() => {
+    if (mode === "ai" || mode === "local") {
+      lastPromptFieldMode = mode;
+      setFieldMode(mode);
+    }
+  }, [mode]);
+  const isLocal = fieldMode === "local";
   const placeholder = isLocal ? t("create.promptPlaceholderLocal") : t("create.promptPlaceholderAi");
+  // Reference updateImportUI leaves the last file name/detail text in the hidden #file-selected node.
+  const fileNow = importMeta
+    ? { name: importMeta.name, detail: t("create.fileDetail", { bpm: importMeta.bpm }) }
+    : null;
+  if (fileNow) lastImportFileText = fileNow;
+  const fileShown = fileNow ?? lastImportFileText ?? { name: "—", detail: "—" };
 
   return (
     <>
@@ -68,10 +84,8 @@ export function StudioPromptPanel({
         </button>
         <div className="file-selected" id="file-selected" hidden={!importMeta}>
           <div>
-            <b id="file-name">{importMeta ? importMeta.name : "—"}</b>
-            <small id="file-detail">
-              {importMeta ? t("create.fileDetail", { bpm: importMeta.bpm }) : "—"}
-            </small>
+            <b id="file-name">{fileShown.name}</b>
+            <small id="file-detail">{fileShown.detail}</small>
           </div>
           <button className="text-btn" id="clear-file" type="button" onClick={onClearImport}>
             {t("create.removeFile")}
@@ -98,22 +112,7 @@ export function StudioPromptPanel({
           value={prompt}
           onChange={(e) => onPromptChange(e.target.value.slice(0, 500))}
         ></textarea>
-        <div className="example-chips" id="example-chips">
-          {examples.map((ex, i) => (
-            <button
-              key={i}
-              type="button"
-              data-prompt={ex.prompt}
-              data-el={`prompt-example-${i + 1}`}
-              onClick={() => {
-                onPromptChange(ex.prompt);
-                requestAnimationFrame(() => promptRef.current?.focus());
-              }}
-            >
-              {ex.label}
-            </button>
-          ))}
-        </div>
+        {promptAiSlot}
       </div>
     </>
   );

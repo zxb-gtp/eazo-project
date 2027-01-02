@@ -33,6 +33,15 @@ export async function createTrackReport(input: {
   reason: ReportReason;
   detail: string | null;
 }): Promise<{ report: TrackReport; duplicate: boolean }> {
+  // Defense-in-depth: reports are only accepted for publicly visible tracks.
+  // Never allow inserting report rows against private or moderated-hidden tracks.
+  const [visibleTrack] = await db
+    .select({ id: tracks.id })
+    .from(tracks)
+    .where(and(eq(tracks.id, input.trackId), eq(tracks.status, "visible")))
+    .limit(1);
+  if (!visibleTrack) throw new Error("track_not_found");
+
   const inserted = await db
     .insert(trackReports)
     .values({

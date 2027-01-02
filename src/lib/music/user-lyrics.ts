@@ -1,8 +1,8 @@
 import { HAPPYSHRIMP_PROMPT_MAX_CHARS } from "./happyshrimp";
 import { isSectionMarkerLine } from "./lyrics";
 
-export const CUSTOM_LYRICS_MAX_INPUT_CHARS = 500;
-export const USER_LYRICS_MAX_LINES = 8;
+export const CUSTOM_LYRICS_MAX_INPUT_CHARS = 1000;
+export const USER_LYRICS_MAX_LINES = 32;
 /** @deprecated Kept for backward compatibility only; custom lyrics now go to native input.lyrics. */
 export const CUSTOM_LYRICS_PROMPT_DIRECTIVE = "请严格按以下歌词演唱：";
 
@@ -17,8 +17,39 @@ export function splitUserLyricsLines(raw: string): string[] {
     .filter((line) => line.length > 0 && !SECTION_TAG_RE.test(line));
 }
 
+/**
+ * Parses confirmed lyrics WITHOUT any silent line truncation. Callers enforcing
+ * input budgets must call `validateConfirmedLyrics` explicitly first.
+ */
 export function parseUserLyricsLines(customLyrics: string): string[] {
-  return splitUserLyricsLines(customLyrics).slice(0, USER_LYRICS_MAX_LINES);
+  return splitUserLyricsLines(customLyrics);
+}
+
+export type LyricsLimitErrorCode =
+  | "custom_lyrics_empty"
+  | "custom_lyrics_too_long"
+  | "custom_lyrics_too_many_lines";
+
+/**
+ * Explicitly validates confirmed lyrics against the product budget
+ * (32 non-empty lyric lines, 1000 raw characters). Never slices/truncates:
+ * over-limit input returns an error so callers reject before any paid call.
+ */
+export function validateConfirmedLyrics(
+  raw: string
+):
+  | { ok: true; lines: string[]; text: string }
+  | { ok: false; error: LyricsLimitErrorCode } {
+  const input = String(raw ?? "");
+  if (input.length > CUSTOM_LYRICS_MAX_INPUT_CHARS) {
+    return { ok: false, error: "custom_lyrics_too_long" };
+  }
+  const lines = splitUserLyricsLines(input);
+  if (lines.length === 0) return { ok: false, error: "custom_lyrics_empty" };
+  if (lines.length > USER_LYRICS_MAX_LINES) {
+    return { ok: false, error: "custom_lyrics_too_many_lines" };
+  }
+  return { ok: true, lines, text: lines.join("\n") };
 }
 
 /**

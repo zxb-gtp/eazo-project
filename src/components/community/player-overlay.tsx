@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { DemoTrack } from "@/lib/tracks/demo-track";
-import { fetchTrackById } from "@/lib/api/tracks";
+import { fetchTrackById, markTrackPreviewed } from "@/lib/api/tracks";
 import { encodeWav16Bit, renderDeterministicSynth } from "@/lib/game/synth-render";
 import { getSharedWavPreviewCache } from "@/lib/game/wav-preview-cache";
 import { formatPlayerClock, type PlayerComment } from "@/lib/tracks/player-model";
@@ -19,10 +19,14 @@ import { usePlayerPager } from "./use-player-pager";
 interface PlayerOverlayProps {
   sessionKey: number;
   track: DemoTrack;
+  autoPlay?: boolean;
+  playing?: boolean;
+  viewerUserId?: string | null;
   liked: boolean;
   isOpen: boolean;
   suspended: boolean;
   followed: boolean;
+  demoMode?: boolean;
   comments: readonly PlayerComment[];
   commentTotal: number;
   getCommentTotal: (track: DemoTrack) => number;
@@ -78,10 +82,14 @@ async function copyText(text: string): Promise<boolean> {
 export function PlayerOverlay({
   sessionKey,
   track,
+  autoPlay = false,
+  playing = false,
+  viewerUserId = null,
   liked,
   isOpen,
   suspended,
   followed,
+  demoMode = false,
   comments,
   commentTotal,
   getCommentTotal,
@@ -115,12 +123,16 @@ export function PlayerOverlay({
   const tRef = useRef(t);
   const onPlayChangeRef = useRef(onPlayStateChange);
   const sessionKeyRef = useRef(sessionKey);
+  const viewerUserIdRef = useRef(viewerUserId);
+  const autoPlayRef = useRef(autoPlay);
 
   useEffect(() => {
     tRef.current = t;
     onPlayChangeRef.current = onPlayStateChange;
     sessionKeyRef.current = sessionKey;
-  }, [t, onPlayStateChange, sessionKey]);
+    viewerUserIdRef.current = viewerUserId;
+    autoPlayRef.current = autoPlay;
+  }, [t, onPlayStateChange, sessionKey, viewerUserId, autoPlay]);
 
   const updateProgressUI = useCallback((offset: number, duration: number) => {
     const dur = duration || 1;
@@ -158,7 +170,8 @@ export function PlayerOverlay({
 
   // Real preview audio lifecycle (HTMLAudioElement, invisible — drives the native #player-progress bar only).
   // AI tracks play their real signed audioUrl; local-synth tracks & published local arrangements play their
-  // real deterministic render. Never substitute synth audio for an AI track that has no real audio URL.
+  // real deterministic render. In Demo mode, AI tracks without a real URL fall back to the Demo's WebAudio
+  // synth preview (the reference starts playback synchronously and paints the "playing" chrome immediately).
   useEffect(() => {
     let cancelled = false;
     let blobUrl: string | null = null;
@@ -170,37 +183,94 @@ export function PlayerOverlay({
     const currentDuration = () =>
       Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : fallbackDuration;
 
+    let previewMarked = false;
+    let sourceReady = false;
+    let wantPlaying = Boolean(autoPlayRef.current);
+    let syncFailed = false;
+    const setPlayingUI = (value: boolean) => {
+      if (cancelled) return;
+      onPlayChangeRef.current(sessionKeyRef.current, value);
+    };
+    const beginPlay = () => {
+      if (cancelled || !audio.src) return;
+      wantPlaying = true;
+      setPlayingUI(true);
+      const started = audio.play();
+      if (started && typeof started.catch === "function") {
+        started.catch(() => {
+          if (cancelled || !wantPlaying) return;
+          wantPlaying = false;
+          setPlayingUI(false);
+          showDemoToast(tRef.current("player.errStart"));
+        });
+      }
+    };
+    const failPendingPlayback = () => {
+      if (syncFailed) return;
+      syncFailed = true;
+      wantPlaying = false;
+      setPlayingUI(false);
+      showDemoToast(tRef.current("player.noRealAudioToast"));
+    };
+    if (wantPlaying) setPlayingUI(true);
+
     const onTime = () => updateProgressUI(audio.currentTime, currentDuration());
-    const onPlay = () => onPlayChangeRef.current(sessionKeyRef.current, true);
-    const onPause = () => onPlayChangeRef.current(sessionKeyRef.current, false);
+    const onPlay = () => {
+      wantPlaying = true;
+      setPlayingUI(true);
+      if (!previewMarked) {
+        previewMarked = true;
+        const viewerId = viewerUserIdRef.current;
+        if (viewerId && track.userId && viewerId === track.userId) {
+          void markTrackPreviewed(track.id).catch(() => undefined);
+        }
+      }
+    };
+    const onPause = () => {
+      if (wantPlaying) return;
+      setPlayingUI(false);
+    };
+    const onEnded = () => {
+      wantPlaying = false;
+      setPlayingUI(false);
+    };
 
     audio.addEventListener("timeupdate", onTime);
     audio.addEventListener("loadedmetadata", onTime);
     audio.addEventListener("durationchange", onTime);
     audio.addEventListener("play", onPlay);
     audio.addEventListener("pause", onPause);
-    audio.addEventListener("ended", onPause);
+    audio.addEventListener("ended", onEnded);
 
     const toggleAudio = () => {
       if (cancelled) return;
-      if (!audio.src) {
-        showDemoToast(tRef.current("player.noRealAudioToast"));
+      if (wantPlaying) {
+        wantPlaying = false;
+        setPlayingUI(false);
+        audio.pause();
         return;
       }
-      if (audio.paused) {
-        void audio.play().catch(() => showDemoToast(tRef.current("player.errStart")));
-      } else {
-        audio.pause();
+      if (audio.src) {
+        syncFailed = false;
+        beginPlay();
+        return;
       }
+      wantPlaying = true;
+      setPlayingUI(true);
+      if (sourceReady) failPendingPlayback();
     };
-    const stopAudio = () => audio.pause();
+    const stopAudio = () => {
+      wantPlaying = false;
+      setPlayingUI(false);
+      audio.pause();
+    };
     window.addEventListener("mn:player-toggle-preview", toggleAudio);
     window.addEventListener("mn:player-stop-preview", stopAudio);
 
     const loadTimer = window.setTimeout(() => {
       void (async () => {
         // Prefer a real audio URL whenever one exists (AI signed URL or bundled/external track audio).
-        // Never substitute synth audio for an AI track that has no real audio URL.
+        // Outside Demo, never substitute synth audio for an AI track that has no real audio URL.
         if (track.audioSource === "ai" || track.audioUrl) {
           let url = track.audioUrl || null;
           if (!url) {
@@ -213,11 +283,17 @@ export function PlayerOverlay({
           }
           if (cancelled) return;
           if (url) {
+            sourceReady = true;
             audio.src = url;
             audio.load();
+            if (wantPlaying) beginPlay();
             return;
           }
-          if (track.audioSource === "ai") return;
+          if (track.audioSource === "ai" && !demoMode) {
+            sourceReady = true;
+            if (wantPlaying) failPendingPlayback();
+            return;
+          }
         }
         try {
           const durationSec = Math.min(90, Math.max(10, fallbackDuration));
@@ -244,10 +320,18 @@ export function PlayerOverlay({
             return;
           }
           blobUrl = objectUrl;
+          sourceReady = true;
           audio.src = objectUrl;
           audio.load();
+          if (wantPlaying) beginPlay();
         } catch {
-          if (!cancelled) showDemoToast(tRef.current("player.errStart"));
+          if (!cancelled) {
+            if (wantPlaying) {
+              wantPlaying = false;
+              setPlayingUI(false);
+            }
+            showDemoToast(tRef.current("player.errStart"));
+          }
         }
       })();
     }, 0);
@@ -262,7 +346,7 @@ export function PlayerOverlay({
       audio.removeEventListener("durationchange", onTime);
       audio.removeEventListener("play", onPlay);
       audio.removeEventListener("pause", onPause);
-      audio.removeEventListener("ended", onPause);
+      audio.removeEventListener("ended", onEnded);
       audio.pause();
       audio.removeAttribute("src");
       audio.load();
@@ -270,7 +354,7 @@ export function PlayerOverlay({
       if (audioRef.current === audio) audioRef.current = null;
       onPlayChangeRef.current(sessionKeyRef.current, false);
     };
-  }, [sessionKey, track.id, track.audioSource, track.audioUrl, track.bpm, track.durationMs, track.chartSeed, updateProgressUI]);
+  }, [sessionKey, track.id, track.audioSource, track.audioUrl, track.bpm, track.durationMs, track.chartSeed, demoMode, updateProgressUI]);
 
   // New current track (open / switchPlayerToIndex): reset pager transform & wheel accumulators, progress to 0.
   useEffect(() => {
@@ -314,6 +398,10 @@ export function PlayerOverlay({
   }
 
   async function handleShare() {
+    if (track.status === "private") {
+      showDemoToast(t("player.privateShareToast"));
+      return;
+    }
     const text = t("player.shareText", {
       title: track.title,
       artist: track.artist,
@@ -418,8 +506,10 @@ export function PlayerOverlay({
                   <PlayerDetailContent
                     key={track.id}
                     track={track}
+                    playing={playing}
                     liked={liked}
                     followed={followed}
+                    demoMode={demoMode}
                     comments={comments}
                     commentTotal={commentTotal}
                     fillRef={fillRef}
@@ -429,7 +519,13 @@ export function PlayerOverlay({
                     onToggleFollow={handleToggleFollow}
                     onOpenComments={onOpenComments}
                     onShare={() => void handleShare()}
-                    onListen={() => onOpenGame(track)}
+                    onListen={() => {
+                      if (track.gameEnabled === false) {
+                        window.dispatchEvent(new CustomEvent("mn:player-toggle-preview"));
+                        return;
+                      }
+                      onOpenGame(track);
+                    }}
                     onMore={() => onOpenReport(track)}
                     onSeek={handleSeek}
                   />
@@ -454,6 +550,8 @@ export function PlayerOverlay({
           openEpoch={commentsEpoch}
           comments={comments}
           commentCount={commentTotal}
+          demoMode={demoMode}
+          isPrivate={track.status === "private"}
           onClose={onCloseComments}
           onSubmit={onSubmitComment}
         />

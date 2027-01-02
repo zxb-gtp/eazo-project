@@ -38,6 +38,7 @@ export function TrackCard({ track, liked, reported, onLike, onDetail, onPlay, on
   const { t } = useTranslation();
   const title = track.title;
   const modeText = modeTextFor(t, track);
+  const hasGame = track.gameEnabled !== false;
   const onCoverKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -50,6 +51,7 @@ export function TrackCard({ track, liked, reported, onLike, onDetail, onPlay, on
       <TrackCover
         coverSeed={track.coverSeed}
         chartSeed={track.chartSeed}
+        mark={track.mark}
         coverUrl={track.coverUrl}
         role="button"
         tabIndex={0}
@@ -87,8 +89,14 @@ export function TrackCard({ track, liked, reported, onLike, onDetail, onPlay, on
         <p className="track-artist">{`@${track.artist} · ${formatDuration(track.durationMs)}`}</p>
         <div className="tag-row">
           <span>{t("feed.bpmTag", { bpm: track.bpm })}</span>
-          <span>{t("feed.diffTag", { difficulty: track.difficulty })}</span>
-          <span>{modeText}</span>
+          {hasGame ? (
+            <>
+              <span>{t("feed.diffTag", { difficulty: track.difficulty })}</span>
+              <span>{modeText}</span>
+            </>
+          ) : (
+            <span>{t("feed.pureTagLabel")}</span>
+          )}
           {track.tags && track.tags[0] ? <span>{`#${track.tags[0]}`}</span> : null}
         </div>
         <div className="track-foot">
@@ -104,7 +112,7 @@ export function TrackCard({ track, liked, reported, onLike, onDetail, onPlay, on
               type="button"
               onClick={() => onPlay(track)}
             >
-              <PlayIcon /> {t("feed.playMini")}
+              <PlayIcon /> {hasGame ? t("feed.playMini") : t("feed.listenCardMini")}
             </button>
             <button
               className="mini-btn"

@@ -20,10 +20,10 @@ export function DesktopIntro() {
       <p className="cn-title">{t("intro.cnTitle")}</p>
       <p className="lead">{t("intro.lead")}</p>
       <div className="feature-grid">
-        <div className="feature-pill"><b>♫</b>{" "}{t("intro.feat1")}</div>
-        <div className="feature-pill"><b>✦</b>{" "}{t("intro.feat2")}</div>
+        <div className="feature-pill"><b>✎</b>{" "}{t("intro.feat1")}</div>
+        <div className="feature-pill"><b>♫</b>{" "}{t("intro.feat2")}</div>
         <div className="feature-pill"><b>◎</b>{" "}{t("intro.feat3")}</div>
-        <div className="feature-pill"><b>✎</b>{" "}{t("intro.feat4")}</div>
+        <div className="feature-pill"><b>✦</b>{" "}{t("intro.feat4")}</div>
       </div>
       <div className="guide-card">
         <div className="guide-title">{t("intro.guideTitle")} <span>4 STEPS</span></div>

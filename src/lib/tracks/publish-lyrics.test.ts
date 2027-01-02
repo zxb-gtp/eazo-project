@@ -160,3 +160,21 @@ test("resolvePublishLyrics treats whitespace-only formatting differences as uned
     assert.deepEqual(res, { ok: false, error: "lyrics_required" });
   }
 });
+
+test("resolvePublishLyrics never truncates >8 line lyrics to 8 lines", () => {
+  const twelve = Array.from({ length: 12 }, (_, i) => `保留第${i + 1}句`).join("\n");
+  const res = resolvePublishLyrics({
+    hasVocals: true,
+    baseLyrics: twelve,
+    baseTimedLyrics: null,
+    baseLyricSource: "ai",
+    overrideLyrics: twelve,
+    durationMs: 50_000,
+  });
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.value.lyrics, twelve);
+    assert.equal(res.value.timedLyrics?.length, 12);
+    assert.equal(res.value.lyricEdited, false);
+  }
+});

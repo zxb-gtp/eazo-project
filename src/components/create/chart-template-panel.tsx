@@ -6,9 +6,10 @@ import type { ChartTemplateState, DemoChartMode, DemoNoteStyle } from "@/lib/tra
 interface ChartTemplatePanelProps {
   tpl: ChartTemplateState;
   onChange: (next: ChartTemplateState) => void;
+  hidden?: boolean;
 }
 
-export function ChartTemplatePanel({ tpl, onChange }: ChartTemplatePanelProps) {
+export function ChartTemplatePanel({ tpl, onChange, hidden = false }: ChartTemplatePanelProps) {
   const { t } = useTranslation();
   const modeName = tpl.mode === "lane" ? t("feed.modeLane") : tpl.mode === "trackless" ? t("feed.modeTrackless") : t("feed.modeRing");
   const styleLabel =
@@ -33,7 +34,7 @@ export function ChartTemplatePanel({ tpl, onChange }: ChartTemplatePanelProps) {
   ];
 
   return (
-    <div className="template-block" data-el="template-block">
+    <div className="template-block" id="template-block" hidden={hidden} data-el="template-block">
       <div className="field-head" style={{ marginBottom: "0" }}>
         <span className="field-label">{t("create.tplLabel")}</span>
         <span className="template-summary" id="template-summary" data-el="template-summary">

@@ -69,6 +69,19 @@ test("playerSlides for pure instrumental uses first prompt clause and fallback",
 
 test("playerCredits, playerReplies and playerCounts match Demo rules", () => {
   assert.deepEqual(playerCredits(t, base), { writer: "AI 辅助生成", composer: "HappyShrimp 2.0" });
+  const confirmedDict: Record<string, string> = {
+    "player.writerUserConfirmed": "用户提供 · 已确认歌词",
+    "player.writerAiConfirmed": "AI 写词 · 用户已确认",
+  };
+  const ct = (k: string) => confirmedDict[k] ?? t(k);
+  assert.equal(
+    playerCredits(ct, { ...base, hasVocals: true, lyricSource: "user", lyricConfirmed: true }).writer,
+    "用户提供 · 已确认歌词"
+  );
+  assert.equal(
+    playerCredits(ct, { ...base, hasVocals: true, lyricSource: "ai", lyricConfirmed: true }).writer,
+    "AI 写词 · 用户已确认"
+  );
   const seeds = seedComments(t, base);
   assert.equal(seeds.length, 6);
   assert.deepEqual(playerReplies(seeds), seeds.slice(0, 2));

@@ -86,6 +86,23 @@ test("filterDemoTracks mirrors Demo hidden exclusion, filters, keyword search an
   assert.deepEqual(filterDemoTracks(tracks, all, "synthwave", "hot").map((t) => t.id), ["a"]);
 });
 
+test("filterDemoTracks never exposes private tracks and supports genre/vocals/mood/play", () => {
+  const tracks = [
+    mk({ id: "pub-rock", prompt: "雨夜摇滚 热血", hasVocals: true, gameEnabled: true, status: "visible" }),
+    mk({ id: "priv-rock", prompt: "私密摇滚", hasVocals: true, gameEnabled: true, status: "private" }),
+    mk({ id: "pure-electronic", prompt: "电子纯音乐 lofi", hasVocals: false, gameEnabled: false, difficulty: 11, mode: "ring", status: "visible" }),
+  ];
+  const base = { mode: "all" as const, difficulty: "all" as const, bpm: "all" as const };
+  assert.deepEqual(filterDemoTracks(tracks, base, "", "latest").map((t) => t.id).sort(), ["pub-rock", "pure-electronic"]);
+  assert.deepEqual(filterDemoTracks(tracks, { ...base, genre: "rock" }, "", "hot").map((t) => t.id), ["pub-rock"]);
+  assert.deepEqual(filterDemoTracks(tracks, { ...base, vocals: "instrumental" }, "", "hot").map((t) => t.id), ["pure-electronic"]);
+  // play='pure' ignores difficulty=low & mode=lane even though pure-electronic has difficulty 11 / ring.
+  assert.deepEqual(
+    filterDemoTracks(tracks, { ...base, play: "pure", difficulty: "low", mode: "lane" }, "", "hot").map((t) => t.id),
+    ["pure-electronic"]
+  );
+});
+
 test("deriveTitle and deriveTags follow Demo rules", () => {
   assert.equal(deriveTitle("生成 赛博朋克雨夜，112 BPM，带人声", "ai"), "赛博朋克雨夜");
   assert.equal(deriveTitle("来一首午夜环线，128 BPM", "ai"), "午夜环线");

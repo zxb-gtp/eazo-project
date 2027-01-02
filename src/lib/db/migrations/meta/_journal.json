@@ -57,6 +57,13 @@
       "when": 1798821679497,
       "tag": "0007_perf_feed_active_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798870223613,
+      "tag": "0008_track_private_and_filters",
+      "breakpoints": true
     }
   ]
 }

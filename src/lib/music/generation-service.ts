@@ -29,9 +29,9 @@ import { parseAudioDurationMs, type AudioFormat } from "./audio-duration";
 import { sanitizeLyrics, sanitizeTimedLyrics } from "./lyrics";
 import {
   CUSTOM_LYRICS_MAX_INPUT_CHARS,
-  buildUserLyricsInput,
-  parseUserLyricsLines,
+  USER_LYRICS_MAX_LINES,
   resolveCustomLyricResult,
+  validateConfirmedLyrics,
 } from "./user-lyrics";
 import { buildDurationRetryPrompt, buildInitialDurationPrompt } from "./duration-prompt";
 import { SignedUrlCache } from "./signed-url-cache";
@@ -531,6 +531,8 @@ export class GenerationService {
     prompt: string;
     makeInstrumental: boolean;
     customLyrics?: string | null;
+    lyricSource?: "user" | "ai" | null;
+    requireConfirmedLyrics?: boolean;
     clientRequestId?: string | null;
   }): Promise<{ job: GenerationJob; reused: boolean }> {
     const prompt = input.prompt.trim();
@@ -566,24 +568,32 @@ export class GenerationService {
           "Instrumental generation cannot include custom lyrics"
         );
       }
-      if (input.customLyrics.length > CUSTOM_LYRICS_MAX_INPUT_CHARS) {
-        throw new GenerationServiceError(
-          "custom_lyrics_too_long",
-          400,
-          `Custom lyrics must be at most ${CUSTOM_LYRICS_MAX_INPUT_CHARS} characters`
-        );
+      const validated = validateConfirmedLyrics(input.customLyrics);
+      if (!validated.ok) {
+        const message =
+          validated.error === "custom_lyrics_too_long"
+            ? `Confirmed lyrics must be at most ${CUSTOM_LYRICS_MAX_INPUT_CHARS} characters`
+            : validated.error === "custom_lyrics_too_many_lines"
+              ? `Confirmed lyrics must have at most ${USER_LYRICS_MAX_LINES} lines (never auto-truncated)`
+              : "Confirmed lyrics must contain at least one non-empty lyric line";
+        throw new GenerationServiceError(validated.error, 400, message);
       }
-      const lines = parseUserLyricsLines(input.customLyrics);
-      if (lines.length === 0) {
-        throw new GenerationServiceError(
-          "custom_lyrics_empty",
-          400,
-          "Custom lyrics must contain at least one non-empty lyric line"
-        );
-      }
-      customLyricsText = buildUserLyricsInput(input.customLyrics);
+      customLyricsText = validated.text;
     }
-    const lyricSource = input.makeInstrumental ? null : customLyricsText ? "user" : "ai";
+    if (!input.makeInstrumental && input.requireConfirmedLyrics && !customLyricsText) {
+      throw new GenerationServiceError(
+        "lyrics_required",
+        400,
+        "Vocal generation requires confirmed non-empty lyrics"
+      );
+    }
+    const lyricSource = input.makeInstrumental
+      ? null
+      : input.lyricSource === "user" || input.lyricSource === "ai"
+        ? input.lyricSource
+        : customLyricsText
+          ? "user"
+          : "ai";
     if (!this.storage) {
       throw new GenerationServiceError(
         "storage_not_configured",

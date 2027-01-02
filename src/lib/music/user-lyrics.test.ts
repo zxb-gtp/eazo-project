@@ -9,34 +9,23 @@ import {
   resolveCustomLyricResult,
 } from "./user-lyrics";
 
-test("splitUserLyricsLines strips bullets and section tags, caps 8 lines", () => {
-  const raw = [
-    "• 第一句词",
-    "- 第二句词",
-    "• 霓虹下的我们",
-    "[副歌]",
-    "第四句别停下",
-    "第五句往前走",
-    "第六句看见光",
-    "第七句再靠近",
-    "第八句到天亮",
-    "第九句被截掉",
-    "• 在 副 歌 ] 之后 [Verse 1] 也去掉",
-  ].join("\n");
-  assert.deepEqual(parseUserLyricsLines(raw), [
-    "第一句词",
-    "第二句词",
-    "霓虹下的我们",
-    "第四句别停下",
-    "第五句往前走",
-    "第六句看见光",
-    "第七句再靠近",
-    "第八句到天亮",
-  ]);
+test("splitUserLyricsLines strips bullets and section tags without silently truncating lines", () => {
+  const fourteenRaw = Array.from(
+    { length: 16 },
+    (_, i) => (i === 3 ? "[副歌]" : i === 8 ? "• 第八句看见光" : `第${i + 1}句保留下来`)
+  ).join("\n");
+  const parsed = parseUserLyricsLines(fourteenRaw);
+  assert.equal(parsed.length, 15);
+  assert.equal(parsed[3], "第5句保留下来");
+  assert.equal(parsed[parsed.length - 1], "第16句保留下来");
+
+  const thirtyTwoRaw = Array.from({ length: 32 }, (_, i) => `第${i + 1}行歌词`).join("\n");
+  assert.equal(parseUserLyricsLines(thirtyTwoRaw).length, 32);
+
   assert.equal(parseUserLyricsLines("   ").length, 0);
   assert.equal(parseUserLyricsLines("[副歌]\n[Verse 1]\n• - ").length, 0);
-  assert.equal(CUSTOM_LYRICS_MAX_INPUT_CHARS, 500);
-  assert.equal(USER_LYRICS_MAX_LINES, 8);
+  assert.equal(CUSTOM_LYRICS_MAX_INPUT_CHARS, 1000);
+  assert.equal(USER_LYRICS_MAX_LINES, 32);
 });
 
 test("buildUserLyricsInput produces clean lyric lines for native input.lyrics (no prompt concatenation)", () => {

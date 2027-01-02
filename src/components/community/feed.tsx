@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { useEazo } from "@eazo/sdk/react";
@@ -16,121 +16,199 @@ import {
   type FeedFilterState,
   type FeedSort,
 } from "@/lib/tracks/demo-track";
+import {
+  applyDemoOverride,
+  buildPlayPreviewUrl,
+  isCustomTrackId,
+  listCustomTracks,
+  patchDemoTrack,
+  subscribeCustomTracks,
+} from "@/lib/create/preview-demo-store";
 import { ReportTrackDialog } from "@/components/moderation/report-track-dialog";
 import { showDemoToast } from "@/components/layout/demo-toast";
 import { TrackCard, modeNameFor } from "./track-card";
 import { FeedFilterSheet } from "./feed-filter-sheet";
 import { usePlayerLayer } from "./player-context";
+import {
+  chipLabelKeyFor,
+  toFeedApiFilters,
+  type FilterChipKey,
+} from "@/lib/community/feed-filter-options";
 
-async function loadAllVisibleTracks(onFirstPage?: (tracks: DemoTrack[]) => void): Promise<DemoTrack[]> {
-  const collected = new Map<string, DemoTrack>();
-  let cursor: string | null = null;
-  for (let page = 0; page < 5; page++) {
-    const res = await fetchTracksPage({ limit: 100, cursor });
-    for (const row of res.tracks) {
-      collected.set(row.id, trackToDemoTrack(row));
-    }
-    if (page === 0 && onFirstPage) onFirstPage([...collected.values()]);
-    if (!res.hasMore || !res.nextCursor) break;
-    cursor = res.nextCursor;
-  }
-  return [...collected.values()];
+const FEED_PAGE_SIZE = 20;
+
+type QuickKey = "all" | "rock" | "guofeng" | "electronic" | "hiphop" | "pop" | "heal" | "hotblood" | "rain" | "inst";
+const QUICK_FILTER_ITEMS: { key: QuickKey; labelKey: string; patch?: Partial<FeedFilterState> }[] = [
+  { key: "all", labelKey: "feed.filterAll" },
+  { key: "rock", labelKey: "feed.genreRock", patch: { genre: "rock" } },
+  { key: "guofeng", labelKey: "feed.genreGuofeng", patch: { genre: "guofeng" } },
+  { key: "electronic", labelKey: "feed.genreElectronic", patch: { genre: "electronic" } },
+  { key: "hiphop", labelKey: "feed.genreHiphop", patch: { genre: "hiphop" } },
+  { key: "pop", labelKey: "feed.genrePop", patch: { genre: "pop" } },
+  { key: "heal", labelKey: "feed.moodHeal", patch: { mood: "heal" } },
+  { key: "hotblood", labelKey: "feed.moodHotblood", patch: { mood: "hotblood" } },
+  { key: "rain", labelKey: "feed.moodRain", patch: { mood: "rain" } },
+  { key: "inst", labelKey: "feed.filterVocalNo", patch: { vocals: "instrumental" } },
+];
+
+function isQuickItemActive(item: (typeof QUICK_FILTER_ITEMS)[number], f: FeedFilterState): boolean {
+  if (item.key === "all") return f.genre === "all" && f.mood === "all" && f.vocals === "all";
+  return Object.entries(item.patch ?? {}).every(([k, value]) => f[k as keyof FeedFilterState] === value);
 }
 
-export function Feed() {
+export function Feed({ demoMode = false }: { demoMode?: boolean }) {
   const { t } = useTranslation();
   const router = useRouter();
   const user = useEazo((s) => s.auth.user);
   const { openPlayer } = usePlayerLayer();
 
   const [tracks, setTracks] = useState<DemoTrack[]>([]);
+  const [total, setTotal] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [booted, setBooted] = useState(false);
   const [sort, setSort] = useState<FeedSort>("hot");
   const [filters, setFilters] = useState<FeedFilterState>({ ...DEFAULT_FILTERS });
   const [query, setQuery] = useState("");
-  const [visibleCount, setVisibleCount] = useState(6);
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
   const [reportedIds, setReportedIds] = useState<Set<string>>(() => new Set());
   const [filterOpen, setFilterOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<DemoTrack | null>(null);
+  const [relaxSuggestions, setRelaxSuggestions] = useState<{ key: string; labelText: string; cnt: number }[]>([]);
+  const [demoTick, setDemoTick] = useState(0);
+  const [visibleCount, setVisibleCount] = useState(6);
+
+  useEffect(() => {
+    if (!demoMode) return;
+    return subscribeCustomTracks(() => setDemoTick((v) => v + 1));
+  }, [demoMode]);
 
   const loadSeq = useRef(0);
+  const relaxSeqRef = useRef(0);
+  const loadMoreRemainRef = useRef(7);
   const pendingLikeIdsRef = useRef<Set<string>>(new Set());
   const userId = user?.id;
-  const prevUserIdRef = useRef<string | undefined>(userId);
-  const refresh = useCallback(async (initial: boolean) => {
-    const seq = ++loadSeq.current;
-    if (initial) {
-      setLoading(true);
-      setLoadError(false);
-    }
-    let firstPageShown = false;
-    const applyTracksState = (next: DemoTrack[]) => {
-      setTracks(next);
-      // Hydrate viewer liked/reported flags from server without clobbering in-flight toggles.
-      setLikedIds((prev) => {
-        const nextSet = new Set(prev);
-        for (const item of next) {
-          if (pendingLikeIdsRef.current.has(item.id)) continue;
-          if (item.liked) nextSet.add(item.id);
-          else nextSet.delete(item.id);
-        }
-        return nextSet;
-      });
-      setReportedIds((prev) => {
-        let changed = false;
-        const nextSet = new Set(prev);
-        for (const item of next) {
-          if (item.reported && !nextSet.has(item.id)) {
-            nextSet.add(item.id);
-            changed = true;
-          }
-        }
-        return changed ? nextSet : prev;
-      });
-    };
-    try {
-      const next = await loadAllVisibleTracks(initial
-        ? (firstTracks) => {
-            if (seq !== loadSeq.current) return;
-            firstPageShown = true;
-            applyTracksState(firstTracks);
-            setLoadError(false);
-            setLoading(false);
-          }
-        : undefined);
-      if (seq !== loadSeq.current) return;
-      applyTracksState(next);
-      setLoadError(false);
-    } catch {
-      if (seq !== loadSeq.current) return;
-      if (initial && !firstPageShown) setLoadError(true);
-    } finally {
-      if (initial && seq === loadSeq.current) setLoading(false);
-    }
+
+  // Debounce search keyword before hitting the server.
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedQuery(query), 300);
+    return () => window.clearTimeout(id);
+  }, [query]);
+
+  const applyTracksState = useCallback((next: DemoTrack[]) => {
+    setTracks(next);
+    setLikedIds((prev) => {
+      const nextSet = new Set(prev);
+      for (const item of next) {
+        if (pendingLikeIdsRef.current.has(item.id)) continue;
+        if (item.liked) nextSet.add(item.id);
+        else nextSet.delete(item.id);
+      }
+      return nextSet;
+    });
+    setReportedIds((prev) => {
+      const nextSet = new Set(prev);
+      for (const item of next) {
+        if (item.reported) nextSet.add(item.id);
+      }
+      return nextSet;
+    });
   }, []);
 
-  // Re-hydrate liked/reported flags on login/logout without flashing full-page skeletons.
-  useEffect(() => {
-    if (prevUserIdRef.current === userId) return;
-    prevUserIdRef.current = userId;
-    void refresh(false);
-  }, [userId, refresh]);
+  // Server-side filtered first page: ALWAYS pass cursor: null whenever filters / sort / debounced query change.
+  const loadFirstPage = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    setLoading(true);
+    setLoadError(false);
+    try {
+      const res = await fetchTracksPage({
+        filters: toFeedApiFilters(filters, sort, debouncedQuery),
+        limit: FEED_PAGE_SIZE,
+        cursor: null,
+      });
+      if (seq !== loadSeq.current) return;
+      const rawBase = res.tracks.map(trackToDemoTrack);
+      const baseAll = demoMode ? rawBase.map(applyDemoOverride) : rawBase;
+      const baseVisible = baseAll.filter((t) => t.status === "visible");
+      let extraCount = 0;
+      let finalTracks = baseVisible;
+      if (demoMode) {
+        const custom = listCustomTracks().map(applyDemoOverride).filter((t) => t.status === "visible");
+        const matched = filterDemoTracks(custom, filters, debouncedQuery, sort);
+        const known = new Set(baseVisible.map((t) => t.id));
+        const extra = matched.filter((t) => !known.has(t.id));
+        extraCount = extra.length;
+        finalTracks = [...baseVisible, ...extra].sort((a, b) =>
+          sort === "hot" ? b.likes - a.likes || b.createdAt - a.createdAt : b.createdAt - a.createdAt
+        );
+      }
+      applyTracksState(finalTracks);
+      setTotal(Math.max(0, res.total - (rawBase.length - baseVisible.length) + extraCount));
+      setNextCursor(res.nextCursor);
+      if (demoMode) setLoading(false);
+    } catch {
+      if (seq !== loadSeq.current) return;
+      setLoadError(true);
+      setNextCursor(null);
+      setTotal(0);
+    } finally {
+      if (seq === loadSeq.current) setLoading(false);
+    }
+  }, [filters, sort, debouncedQuery, applyTracksState, demoMode, demoTick]);
 
   useEffect(() => {
-    const kickoff = window.setTimeout(() => {
+    const id = window.setTimeout(() => {
       const nextSort = consumeNextFeedSort();
       if (nextSort) setSort(nextSort);
-      void refresh(true);
+      setBooted(true);
     }, 0);
-    const onPopState = () => void refresh(false);
-    window.addEventListener("popstate", onPopState);
-    return () => {
-      window.clearTimeout(kickoff);
-      window.removeEventListener("popstate", onPopState);
-    };
-  }, [refresh]);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  useEffect(() => {
+    if (!booted) return;
+    const id = window.setTimeout(() => void loadFirstPage(), 0);
+    return () => window.clearTimeout(id);
+  }, [booted, loadFirstPage, userId]);
+
+  // Reset the reference Demo's incremental visible window whenever the query changes.
+  useEffect(() => {
+    setVisibleCount(6);
+  }, [filters, sort, debouncedQuery]);
+
+  async function handleLoadMore() {
+    if (loading || loadingMore) return;
+    const nextCount = visibleCount + 3;
+    if (nextCount <= tracks.length || !nextCursor) {
+      setVisibleCount(nextCount);
+      return;
+    }
+    const seq = loadSeq.current;
+    setLoadingMore(true);
+    try {
+      const res = await fetchTracksPage({
+        filters: toFeedApiFilters(filters, sort, debouncedQuery),
+        limit: FEED_PAGE_SIZE,
+        cursor: nextCursor,
+      });
+      if (seq !== loadSeq.current) return; // filter changed meanwhile — discard stale page
+      setTracks((prev) => {
+        const known = new Set(prev.map((t) => t.id));
+        const extra = res.tracks.map(trackToDemoTrack).filter((t) => !known.has(t.id));
+        return extra.length ? [...prev, ...extra] : prev;
+      });
+      setTotal(res.total);
+      setNextCursor(res.nextCursor);
+      setVisibleCount(nextCount);
+    } catch {
+      showDemoToast(t("feed.loadFailedDesc"));
+    } finally {
+      if (seq === loadSeq.current) setLoadingMore(false);
+    }
+  }
 
   // Sync likes/reports performed inside the song detail player back to the feed cards.
   useEffect(() => {
@@ -167,27 +245,60 @@ export function Feed() {
     };
   }, []);
 
-  const list = useMemo(
-    () => filterDemoTracks(tracks, filters, query, sort),
-    [tracks, filters, query, sort]
-  );
-  const shown = list.slice(0, visibleCount);
+  const list = tracks;
+  const shown = tracks.slice(0, visibleCount);
   const q = query.trim();
-  const remain = Math.max(0, list.length - visibleCount);
+  const remain = Math.max(0, total - shown.length);
+  if (remain > 0) loadMoreRemainRef.current = remain;
   const empty = list.length === 0 && !loading;
   const f = filters;
-  const hasFilter = f.mode !== "all" || f.difficulty !== "all" || f.bpm !== "all";
 
-  const chips: { key: "mode" | "difficulty" | "bpm"; label: string }[] = [];
-  if (f.mode !== "all") chips.push({ key: "mode", label: t("feed.activeMode", { name: modeNameFor(t, f.mode) }) });
-  if (f.difficulty !== "all") {
-    const label =
-      f.difficulty === "low"
-        ? t("feed.diffBucketLow")
-        : f.difficulty === "mid"
-          ? t("feed.diffBucketMid")
-          : t("feed.diffBucketHigh");
-    chips.push({ key: "difficulty", label: t("feed.activeDiff", { label }) });
+  const entries: { key: FilterChipKey; label: string; short: string }[] = [];
+  if (f.genre && f.genre !== "all") {
+    entries.push({
+      key: "genre",
+      label: t("feed.activeGenre", { name: t(chipLabelKeyFor("genre", f.genre)) }),
+      short: t("feed.chipShortGenre"),
+    });
+  }
+  if (f.vocals && f.vocals !== "all") {
+    entries.push({
+      key: "vocals",
+      label: t("feed.activeVocals", { name: t(chipLabelKeyFor("vocals", f.vocals)) }),
+      short: t("feed.chipShortVocals"),
+    });
+  }
+  if (f.mood && f.mood !== "all") {
+    entries.push({
+      key: "mood",
+      label: t("feed.activeMood", { name: t(chipLabelKeyFor("mood", f.mood)) }),
+      short: t("feed.chipShortMood"),
+    });
+  }
+  if (f.play && f.play !== "all") {
+    entries.push({
+      key: "play",
+      label: t("feed.activePlay", { name: t(chipLabelKeyFor("play", f.play)) }),
+      short: t("feed.chipShortPlay"),
+    });
+  }
+  if ((f.play ?? "all") !== "pure") {
+    if (f.mode !== "all") {
+      entries.push({
+        key: "mode",
+        label: t("feed.activeMode", { name: modeNameFor(t, f.mode) }),
+        short: t("feed.chipShortMode"),
+      });
+    }
+    if (f.difficulty !== "all") {
+      const label =
+        f.difficulty === "low"
+          ? t("feed.diffBucketLow")
+          : f.difficulty === "mid"
+            ? t("feed.diffBucketMid")
+            : t("feed.diffBucketHigh");
+      entries.push({ key: "difficulty", label: t("feed.activeDiff", { label }), short: t("feed.chipShortDifficulty") });
+    }
   }
   if (f.bpm !== "all") {
     const label =
@@ -196,22 +307,107 @@ export function Feed() {
         : f.bpm === "mid"
           ? t("feed.bpmBucketMid")
           : t("feed.bpmBucketHigh");
-    chips.push({ key: "bpm", label: t("feed.activeBpm", { label }) });
+    entries.push({ key: "bpm", label: t("feed.activeBpm", { label }), short: t("feed.chipShortBpm") });
   }
+  const chips = entries;
+
+  // When the result set is empty, compute "drop one condition" suggestions from server counts.
+  useEffect(() => {
+    if (!empty) {
+      setRelaxSuggestions([]);
+      return;
+    }
+    let cancelled = false;
+    const seq = ++relaxSeqRef.current;
+    const baseFilters = toFeedApiFilters(filters, sort, "");
+    const tasks: { key: string; labelText: string; promise: Promise<number> }[] = [];
+    for (const en of entries) {
+      const relaxed = { ...filters, [en.key]: "all" } as FeedFilterState;
+      tasks.push({
+        key: en.key,
+        labelText: t("feed.relaxDropCondition", { name: en.short }),
+        promise: fetchTracksPage({
+          filters: toFeedApiFilters(relaxed, sort, debouncedQuery),
+          limit: 1,
+          cursor: null,
+        }).then((res) => res.total),
+      });
+    }
+    if (q) {
+      tasks.push({
+        key: "__query__",
+        labelText: t("feed.relaxDropQuery"),
+        promise: fetchTracksPage({ filters: baseFilters, limit: 1, cursor: null }).then((res) => res.total),
+      });
+    }
+    if (!tasks.length) {
+      setRelaxSuggestions([]);
+      return;
+    }
+    void Promise.allSettled(tasks.map((x) => x.promise)).then((settled) => {
+      if (cancelled || seq !== relaxSeqRef.current) return;
+      const next: { key: string; labelText: string; cnt: number }[] = [];
+      settled.forEach((r, i) => {
+        if (r.status === "fulfilled" && r.value > 0) {
+          next.push({ key: tasks[i].key, labelText: tasks[i].labelText, cnt: r.value });
+        }
+      });
+      next.sort((a, b) => b.cnt - a.cnt);
+      setRelaxSuggestions(next.slice(0, 2));
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [empty, filters, sort, debouncedQuery, q, t]);
 
   function handleSortChange(next: FeedSort) {
     if (sort === next) return;
     setSort(next);
-    setVisibleCount(6);
   }
 
   function resetAllFilters() {
     setFilters({ ...DEFAULT_FILTERS });
     setQuery("");
-    setVisibleCount(6);
+    setDebouncedQuery("");
+  }
+
+  function handleQuickFilter(item: (typeof QUICK_FILTER_ITEMS)[number]) {
+    setFilters((prev) => {
+      if (item.key === "all") return { ...prev, genre: "all", mood: "all", vocals: "all" };
+      if (isQuickItemActive(item, prev)) {
+        const patchKeys = Object.keys(item.patch ?? {});
+        const next = { ...prev };
+        for (const k of patchKeys) (next as unknown as Record<string, unknown>)[k] = "all";
+        return next;
+      }
+      return { ...prev, ...item.patch };
+    });
+  }
+
+  function handleRelax(key: string) {
+    if (key === "__query__") {
+      setQuery("");
+      setDebouncedQuery("");
+    } else {
+      setFilters((prev) => ({ ...prev, [key]: "all" }));
+    }
   }
 
   function handleLike(track: DemoTrack) {
+    if (demoMode) {
+      const wasLiked = likedIds.has(track.id);
+      const nextLiked = !wasLiked;
+      setLikedIds((prev) => {
+        const next = new Set(prev);
+        if (nextLiked) next.add(track.id);
+        else next.delete(track.id);
+        return next;
+      });
+      setTracks((prev) => prev.map((item) => (item.id === track.id ? applyLikeToDemoTrack(item, nextLiked) : item)));
+      window.dispatchEvent(new CustomEvent("mn:track-like", { detail: { id: track.id, liked: nextLiked } }));
+      return;
+    }
     if (!user) {
       showDemoToast(t("player.likeSignInToast"));
       void auth.login().catch(() => undefined);
@@ -263,7 +459,23 @@ export function Feed() {
 
   function handlePlay(track: DemoTrack) {
     if (track.status === "hidden") return;
-    router.push(`/play/${encodeURIComponent(track.id)}`);
+    if (track.gameEnabled !== false) {
+      if (demoMode) {
+        patchDemoTrack(track.id, { previewed: true });
+        if (isCustomTrackId(track.id)) {
+          router.push(buildPlayPreviewUrl(track));
+          return;
+        }
+      }
+      router.push(`/play/${encodeURIComponent(track.id)}`);
+      return;
+    }
+    if (demoMode) patchDemoTrack(track.id, { previewed: true });
+    openPlayer(track, likedIds.has(track.id), {
+      pool: list,
+      source: "feed",
+      autoplay: true,
+    });
   }
 
   function handleDetail(track: DemoTrack) {
@@ -278,7 +490,6 @@ export function Feed() {
 
   function handleReport(track: DemoTrack) {
     if (reportedIds.has(track.id)) {
-      // Demo openReport shows a toast when already reported.
       showDemoToast(t("feed.alreadyReported"));
       return;
     }
@@ -312,17 +523,14 @@ export function Feed() {
             aria-label={t("feed.searchAria")}
             data-el="feed-search-input"
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setVisibleCount(6);
-            }}
+            onChange={(e) => setQuery(e.target.value)}
           />
         </label>
         <button
           type="button"
           className="icon-btn"
           id="open-filter"
-          aria-label={t("feed.filterTitle")}
+          aria-label={chips.length ? t("feed.filterAriaSelected", { count: chips.length }) : t("feed.filterTitle")}
           data-el="feed-filter-toggle"
           onClick={() => setFilterOpen(true)}
         >
@@ -331,7 +539,9 @@ export function Feed() {
             <circle cx="16" cy="7" r="2.2" />
             <circle cx="8" cy="17" r="2.2" />
           </svg>
-          <span className={hasFilter ? "filter-dot show" : "filter-dot"} id="filter-dot"></span>
+          <span className={chips.length > 0 ? "filter-dot show" : "filter-dot"} id="filter-dot">
+            {chips.length > 0 ? String(chips.length) : ""}
+          </span>
         </button>
       </div>
 
@@ -361,9 +571,28 @@ export function Feed() {
           </button>
         </div>
         <span className="feed-count" id="feed-count" data-el="feed-count">
-          {t("feed.countLabel", { count: loading ? 0 : list.length })}
+          {t("feed.countLabel", { count: loading && tracks.length === 0 ? 0 : total })}
           {!loading && q ? <>{" · "}{t("feed.countSearchSuffix", { query: q })}</> : ""}
         </span>
+      </div>
+
+      <div className="quick-filter-row" id="quick-filter-row" aria-label={t("feed.quickAria")} data-el="feed-quick-filter-row">
+        {QUICK_FILTER_ITEMS.map((item) => {
+          const active = isQuickItemActive(item, filters);
+          return (
+            <button
+              key={item.key}
+              type="button"
+              className={active ? "quick-chip active" : "quick-chip"}
+              data-quick={item.key}
+              aria-pressed={active ? "true" : "false"}
+              data-el={`feed-quick-${item.key}`}
+              onClick={() => handleQuickFilter(item)}
+            >
+              {t(item.labelKey)}
+            </button>
+          );
+        })}
       </div>
 
       <div className="active-filters" id="active-filters" data-el="feed-active-filters">
@@ -374,10 +603,7 @@ export function Feed() {
             data-clear={c.key}
             type="button"
             data-el={`feed-active-filter-chip-${c.key}`}
-            onClick={() => {
-              setFilters((prev) => ({ ...prev, [c.key]: "all" }));
-              setVisibleCount(6);
-            }}
+            onClick={() => setFilters((prev) => ({ ...prev, [c.key]: "all" }))}
           >
             {c.label}
             <span>×</span>
@@ -390,7 +616,7 @@ export function Feed() {
           <div className="empty-icon">🌙</div>
           <h3>{t("feed.loadFailedTitle")}</h3>
           <p>{t("feed.loadFailedDesc")}</p>
-          <button className="ghost-btn" type="button" onClick={() => void refresh(true)}>
+          <button className="ghost-btn" type="button" onClick={() => void loadFirstPage()}>
             {t("common.retry")}
           </button>
         </div>
@@ -426,8 +652,37 @@ export function Feed() {
 
       <div className="empty-state" id="feed-empty" hidden={!empty} data-el="feed-filter-empty">
         <div className="empty-icon">🌙</div>
-        <h3>{q ? t("feed.emptySearchTitle") : t("feed.emptyTitle")}</h3>
-        <p>{q ? t("feed.emptySearchDesc", { query: q }) : t("feed.emptyDesc")}</p>
+        <h3>
+          {empty
+            ? q
+              ? t("feed.emptySearchTitle")
+              : t("feed.emptyTitle")
+            : t("feed.emptyIdleTitle")}
+        </h3>
+        <p>
+          {empty
+            ? q
+              ? t("feed.emptySearchDesc", { query: q })
+              : t("feed.emptyDesc")
+            : t("feed.emptyIdleDesc")}
+        </p>
+        <div className="relax-wrap" id="feed-relax-wrap" hidden={relaxSuggestions.length === 0} data-el="feed-relax-wrap">
+          <span className="relax-title">{t("feed.relaxTitle")}</span>
+          <div className="relax-chips" id="feed-relax-chips" data-el="feed-relax-chips">
+            {relaxSuggestions.map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                className="relax-chip"
+                data-relax={s.key}
+                data-el={`feed-relax-${s.key}`}
+                onClick={() => handleRelax(s.key)}
+              >
+                {s.labelText} · {s.cnt} {t("feed.relaxCountSuffix")}
+              </button>
+            ))}
+          </div>
+        </div>
         <button className="ghost-btn" id="empty-reset" type="button" data-el="feed-filter-empty-reset" onClick={resetAllFilters}>
           {t("feed.emptyReset")}
         </button>
@@ -439,21 +694,21 @@ export function Feed() {
           id="load-more-btn"
           type="button"
           data-el="feed-load-more"
-          onClick={() => setVisibleCount((c) => c + 3)}
+          disabled={loadingMore}
+          onClick={() => void handleLoadMore()}
         >
-          {t("feed.loadMoreRemain", { count: remain })}
+          {t("feed.loadMoreRemain", { count: remain > 0 ? remain : loadMoreRemainRef.current })}
         </button>
       </div>
 
       <FeedFilterSheet
         open={filterOpen}
         filters={filters}
-        query={query}
+        query={debouncedQuery}
         sort={sort}
         tracks={tracks}
         onApply={(next) => {
           setFilters(next);
-          setVisibleCount(6);
           setFilterOpen(false);
         }}
         onClose={() => setFilterOpen(false)}
@@ -462,6 +717,7 @@ export function Feed() {
       <ReportTrackDialog
         track={reportTarget}
         alreadyReported={reportTarget ? reportedIds.has(reportTarget.id) : false}
+        demoMode={demoMode}
         onClose={() => setReportTarget(null)}
         onReported={(id) => {
           setReportedIds((prev) => new Set(prev).add(id));

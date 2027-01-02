@@ -1,19 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/utils/utils";
 import type { DraftResult } from "@/lib/create/studio-session";
 import { formatDuration } from "@/lib/ui/demo-format";
-import {
-  LYRICS_MAX_CHARS,
-  LYRICS_MAX_LINES,
-  lyricSourceLabel,
-  lyricsCountText,
-  lyricsCountWarn,
-  lyricsRawFromTrack,
-  parseLyricsInput,
-} from "@/lib/tracks/lyrics";
+import { lyricSourceLabel } from "@/lib/tracks/lyrics";
 import { PlayIcon } from "@/components/community/track-icons";
 import { TrackCover, SourceBadge } from "@/components/community/track-cover";
 import { modeTextFor } from "@/components/community/track-card";
@@ -21,144 +12,68 @@ import { modeTextFor } from "@/components/community/track-card";
 interface GenerationResultCardProps {
   draft: DraftResult;
   publishing: boolean;
-  lyricsEditing: boolean;
+  savingPrivate?: boolean;
   onTitleChange: (title: string) => void;
-  onBeginLyricsEdit: () => void;
-  onResultLyricsInput: (raw: string) => void;
-  /** Commit the edited lyrics; returns false when rejected (empty) and the editor stays open. */
-  onFinishLyricsEdit: (raw: string) => boolean;
-  onCancelLyricsEdit: () => void;
+  onTitleCommit?: (title: string) => void;
   onPreview: () => void;
-  onPublish: () => void;
+  onToggleVisibility: () => void;
+  onRelightLyrics?: () => void;
+  onGoMe: () => void;
   onGoFeed: () => void;
   onNew: () => void;
 }
 
-interface ResultLyricsEditorProps {
-  initialRaw: string;
-  onInput: (raw: string) => void;
-  onCancel: () => void;
-  onDone: (raw: string) => boolean;
-}
-
-/** Uncontrolled lyrics textarea (reference #result-lyrics-input) — local raw keeps whitespace as typed. */
-function ResultLyricsEditor({ initialRaw, onInput, onCancel, onDone }: ResultLyricsEditorProps) {
-  const { t } = useTranslation();
-  const taRef = useRef<HTMLTextAreaElement | null>(null);
-  const [raw, setRaw] = useState(initialRaw);
-
-  useEffect(() => {
-    const ta = taRef.current;
-    if (!ta) return;
-    const raf = requestAnimationFrame(() => {
-      ta.focus({ preventScroll: true });
-      try {
-        ta.setSelectionRange(ta.value.length, ta.value.length);
-      } catch {
-        /* ignore */
-      }
-    });
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
-  const countText = lyricsCountText(t, raw, parseLyricsInput(raw).length);
-  const countCls = lyricsCountWarn(raw) ? "lyrics-editor-count warn" : "lyrics-editor-count";
-
-  return (
-    <div className="lyrics-editor">
-      <textarea
-        ref={taRef}
-        id="result-lyrics-input"
-        maxLength={LYRICS_MAX_CHARS}
-        rows={5}
-        aria-label={t("create.lyricsEditBtn")}
-        placeholder={t("create.lyricsResultPlaceholder", { max: LYRICS_MAX_LINES })}
-        data-el="result-lyrics-input"
-        value={raw}
-        onChange={(e) => {
-          const next = e.target.value.slice(0, LYRICS_MAX_CHARS);
-          setRaw(next);
-          onInput(next);
-        }}
-      ></textarea>
-      <div className="lyrics-editor-foot">
-        <span className={countCls} id="result-lyrics-count">{countText}</span>
-        <div className="lyrics-editor-actions">
-          <button className="lyrics-mini-btn" id="result-lyrics-cancel" type="button" data-el="result-lyrics-cancel" onClick={onCancel}>
-            {t("common.cancel")}
-          </button>
-          <button
-            className="lyrics-mini-btn primary"
-            id="result-lyrics-done"
-            type="button"
-            data-el="result-lyrics-done"
-            onClick={() => {
-              const ok = onDone(raw);
-              if (!ok) taRef.current?.focus();
-            }}
-          >
-            {t("create.lyricsDone")}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Exact Demo renderResult DOM: real result card with the lyrics block + post-generation lyric editing. */
+/**
+ * Post-generation result card (aligned with reference renderResult):
+ * - Track is already saved privately to "我的" (badge shows 未公开 · 已存到我的).
+ * - Confirmed lyrics are READ-ONLY; changing words goes through "改词重唱" (new job).
+ * - Primary button plays game or opens pure-listen player; secondary publishes / makes private.
+ */
 export function GenerationResultCard({
   draft,
   publishing,
-  lyricsEditing,
+  savingPrivate = false,
   onTitleChange,
-  onBeginLyricsEdit,
-  onResultLyricsInput,
-  onFinishLyricsEdit,
-  onCancelLyricsEdit,
+  onTitleCommit,
   onPreview,
-  onPublish,
+  onToggleVisibility,
+  onRelightLyrics,
+  onGoMe,
   onGoFeed,
   onNew,
 }: GenerationResultCardProps) {
   const { t } = useTranslation();
-  const editing = Boolean(lyricsEditing && draft.hasVocals && !draft.published);
+  const hasGame = draft.gameEnabled !== false;
+  const isPublic = Boolean(draft.published);
   const lineCount = draft.lyrics ? draft.lyrics.length : 0;
   const sourceLabel = lyricSourceLabel(t, draft);
 
-  let lyricsBody: ReactNode = null;
-  if (editing) {
-    lyricsBody = (
-      <ResultLyricsEditor
-        key={`${draft.id}-lyrics-editor`}
-        initialRaw={lyricsRawFromTrack(draft)}
-        onInput={onResultLyricsInput}
-        onCancel={onCancelLyricsEdit}
-        onDone={onFinishLyricsEdit}
-      />
-    );
-  } else if (draft.lyrics && draft.lyrics.length) {
-    lyricsBody = (
-      <div className="lyrics-lines">
-        {draft.lyrics.map((l, i) => (
-          <span key={i}>{l.text}</span>
-        ))}
-      </div>
-    );
-  } else {
-    lyricsBody = <p className="lyrics-hint">{t("create.lyricsEmptyHint")}</p>;
-  }
+  let statusBadgeText = t("create.lyricFlow.badgePrivateSaved");
+  if (isPublic) statusBadgeText = t("create.lyricFlow.badgePublic");
+  else if (savingPrivate && !draft.privateTrackId) statusBadgeText = t("create.lyricFlow.badgeSaving");
+
+  const moreNote = isPublic
+    ? t("create.resultMorePublic")
+    : draft.previewed && !draft.summaryStaleAfterGame
+      ? t("create.resultMorePreviewed")
+      : t("create.resultMorePrivate");
 
   return (
     <div id="create-result" data-el="result-card">
-      <div className="result-card">
+      <div className="result-head-bar">
+        <b>{t("create.resultHeadDone")}</b>
+        <span>{isPublic ? t("create.resultHeadPublic") : t("create.resultHeadSaved")}</span>
+      </div>
+      <div className="result-card" data-status={isPublic ? "visible" : "private"} data-game={hasGame ? "1" : "0"}>
         <div className="result-top">
-          <TrackCover coverSeed={draft.coverSeed} chartSeed={draft.chartSeed} className="result-cover" />
+          <TrackCover coverSeed={draft.coverSeed} chartSeed={draft.chartSeed} mark={draft.mark} className="result-cover" />
           <div className="result-info">
             <div className="badge-row">
               <SourceBadge audioSource={draft.audioSource} />
-              <span className={cn("badge", draft.published ? "local" : "imported")}>
-                {draft.published ? t("create.publishedBadge") : t("create.draftBadge")}
+              <span className={cn("badge", isPublic ? "local" : "private-badge")}>
+                {statusBadgeText}
               </span>
+              {!hasGame ? <span className="badge imported">{t("create.lyricFlow.badgePure")}</span> : null}
             </div>
             <input
               className="result-title-input"
@@ -167,89 +82,103 @@ export function GenerationResultCard({
               value={draft.title}
               aria-label={t("create.titleAria")}
               data-el="title-input"
-              disabled={draft.published}
               onChange={(e) => onTitleChange(e.target.value.slice(0, 40))}
+              onBlur={(e) => onTitleCommit?.(e.target.value.trim().slice(0, 40))}
             />
             <div className="result-meta">
               {`@${draft.artist} · ${formatDuration(draft.durationMs)} · BPM ${draft.bpm}`}
               <br />
-              {draft.hasVocals
+              {hasGame
                 ? `${t("feed.diffWord")} ${draft.difficulty} · ${modeTextFor(t, draft)}`
-                : `${t("feed.diffWord")} ${draft.difficulty} · ${modeTextFor(t, draft)} · ${t("create.instrumentalMeta")}`}
-              {draft.hasVocals ? (
-                <>
-                  <br />
-                  {t("create.vocalsMeta", { source: sourceLabel })}
-                </>
-              ) : null}
+                : t("create.resultMetaPureGame")}
+              <br />
+              {draft.hasVocals
+                ? t("create.resultMetaVocal", { source: sourceLabel })
+                : t("create.resultMetaInstrumental")}
             </div>
           </div>
         </div>
+
         {draft.hasVocals ? (
           <div className="result-lyrics" id="result-lyrics-block">
             <div className="lyrics-result-head">
               <span className="lyrics-result-title">
                 {t("create.lyricsTitle")}{" "}
                 <span>
-                  {sourceLabel} · {editing ? t("create.lyricsEditingLabel") : t("create.lyricsLineCount", { n: lineCount })}
+                  {sourceLabel} · {t("create.lyricsLineCount", { n: lineCount })}
                 </span>
               </span>
-              {!draft.published && !editing ? (
+              {onRelightLyrics ? (
                 <button
                   className="lyrics-result-edit"
-                  id="result-edit-lyrics-btn"
+                  id="result-relyric-btn"
                   type="button"
-                  data-el="result-edit-lyrics"
-                  onClick={onBeginLyricsEdit}
+                  data-el="result-relyric-btn"
+                  onClick={onRelightLyrics}
                 >
-                  {t("create.lyricsEditBtn")}
+                  {t("create.lyricFlow.relightBtn")}
                 </button>
               ) : null}
             </div>
-            {lyricsBody}
+            {draft.lyrics && draft.lyrics.length ? (
+              <div className="lyrics-lines">
+                {draft.lyrics.map((l, i) => (
+                  <span key={i}>{l.text}</span>
+                ))}
+              </div>
+            ) : (
+              <p className="lyrics-hint">{t("create.lyricsEmptyHint")}</p>
+            )}
+            <p className="lyrics-locked-note">{t("create.lyricFlow.readonlyNote")}</p>
           </div>
         ) : null}
+
         <div className="result-actions">
           <button
             className="primary-btn"
             id="result-play-btn"
             type="button"
-            data-el="preview-button"
+            data-el="result-primary-action"
             onClick={onPreview}
           >
-            <PlayIcon /> {t("create.previewThis")}
+            <PlayIcon /> {hasGame ? t("create.previewThis") : t("create.lyricFlow.listenThisBtn")}
           </button>
           <button
-            className={cn("primary-btn", draft.published && "published")}
+            className="ghost-btn"
             id="result-publish-btn"
             type="button"
-            data-el="publish-button"
-            disabled={draft.published || publishing}
-            onClick={onPublish}
+            data-el={isPublic ? "result-unpublish-btn" : "result-publish-btn"}
+            disabled={publishing}
+            onClick={onToggleVisibility}
           >
-            {draft.published ? t("create.publishedCta") : t("create.publishCta")}
+            {publishing
+              ? t("common.loading")
+              : isPublic
+                ? t("create.lyricFlow.makePrivateBtn")
+                : t("create.lyricFlow.publishBtn")}
           </button>
         </div>
+
         <div className="result-more">
-          <span>{draft.published ? t("create.resultNotePublished") : t("create.resultNoteDraft")}</span>
-          <span style={{ display: "flex", gap: 2, alignItems: "center" }}>
-            {draft.published ? (
-              <button className="text-btn" id="result-go-feed" type="button" onClick={onGoFeed}>
-                {t("create.goFeed")}
+          <span>{moreNote}</span>
+          <div className="result-more-links">
+            <span style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <button className="text-btn" id="result-go-me" type="button" data-el="result-go-me" onClick={onGoMe}>
+                {t("create.lyricFlow.goMe")}
               </button>
-            ) : null}
+              {isPublic ? (
+                <button className="text-btn" id="result-go-feed" type="button" onClick={onGoFeed}>
+                  {t("create.goFeed")}
+                </button>
+              ) : null}
+            </span>
             <button className="text-btn" id="result-new-btn" type="button" onClick={onNew}>
               {t("create.newAgain")}
             </button>
-          </span>
+          </div>
         </div>
-        <p className="demo-note">
-          {draft.audioSource === "imported"
-            ? t("create.resultFootNoteImport")
-            : draft.audioSource === "ai"
-              ? t("create.resultFootNoteAi")
-              : t("create.resultFootNoteLocal")}
-        </p>
+
+        <p className="demo-note">{t("create.resultDemoNote")}</p>
       </div>
     </div>
   );

@@ -55,10 +55,15 @@ export const tracks = pgTable(
     // 'user' = 自定义歌词, 'ai' = AI 写词, null = 无人声/非 AI；lyricEdited 记录发布后歌词编辑。
     lyricSource: varchar("lyric_source", { length: 16 }),
     lyricEdited: boolean("lyric_edited").notNull().default(false),
-    // V1 compliance baseline: soft-delete marker for takedown. Public reads filter status='visible'.
+    // Status: 'visible' (public) | 'private' (owner only, never in plaza/MCP) | 'hidden' (moderation takedown; owner cannot restore).
     status: varchar("status", { length: 16 }).notNull().default("visible"),
     hiddenAt: timestamp("hidden_at"),
     hiddenReason: text("hidden_reason"),
+    gameEnabled: boolean("game_enabled").notNull().default(true),
+    previewedAt: timestamp("previewed_at"),
+    genres: text("genres").array().notNull().default([]),
+    moods: text("moods").array().notNull().default([]),
+    lyricConfirmed: boolean("lyric_confirmed").notNull().default(false),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => ({

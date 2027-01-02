@@ -972,6 +972,126 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
 .judge-pill.great{color:#C4DDE2;border-color:rgba(143,182,194,.28);background:rgba(143,182,194,.08)}
 .judge-pill.good{color:#F2D6A2;border-color:rgba(232,168,59,.28);background:rgba(232,168,59,.08)}
 .judge-pill.miss{color:#FFB39A;border-color:rgba(255,122,69,.28);background:rgba(255,122,69,.08)}
+
+/* ---- flow v2: confirm lyrics, game switch, private-first ---- */
+.lyrics-status-bar{display:flex;align-items:flex-start;gap:7px;padding:8px 10px;border-radius:9px;font-size:11.5px;line-height:1.45;margin:0 0 10px;border:1px solid rgba(143,182,194,.2);background:rgba(143,182,194,.06);color:#B8D2DA}
+.lyrics-status-dot{flex:none;width:7px;height:7px;border-radius:50%;background:#8FB6C2;margin-top:4px}
+.lyrics-status-bar.ready{border-color:rgba(255,200,87,.32);background:rgba(255,200,87,.07);color:#FFE1A3}
+.lyrics-status-bar.ready .lyrics-status-dot{background:#FFC857;box-shadow:0 0 8px rgba(255,200,87,.55)}
+.lyrics-status-bar.warn{border-color:rgba(255,122,69,.4);background:rgba(255,122,69,.1);color:#FFB39A}
+.lyrics-status-bar.warn .lyrics-status-dot{background:#FF7A45}
+.lyrics-tools{flex-direction:column;align-items:stretch;gap:8px}
+.lyrics-tool-btns{display:flex;gap:6px;flex-wrap:nowrap;width:100%}
+.lyrics-tool-btns .lyrics-tool-btn{flex:1;min-width:0;padding:7px 4px;font-size:11px;text-align:center;white-space:nowrap;justify-content:center}
+.lyrics-tool-btn.accent{border-color:rgba(255,200,87,.45);background:rgba(255,200,87,.12);color:#FFD98A;font-weight:700}
+textarea#lyrics-input{min-height:158px;max-height:260px}
+.lyrics-locked-note{margin:8px 0 0;font-size:10.5px;color:#8FA7AE;line-height:1.5}
+.result-lyrics .lyrics-lines{max-height:264px;overflow-y:auto;padding-right:4px}
+.badge.private-badge{background:rgba(143,182,194,.13);border:1px solid rgba(143,182,194,.36);color:#B9DCE6}
+.badge.private-badge{white-space:nowrap}
+.result-more{flex-direction:column;align-items:stretch;gap:8px}
+.result-more-links{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 10px}
+.result-actions .ghost-btn{width:100%;min-height:44px;font-size:13px;display:flex;align-items:center;justify-content:center}
+.game-switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;margin-bottom:12px;border-radius:14px;background:#0F1D24;border:1px solid rgba(255,200,87,.22)}
+.game-switch-text{flex:1;min-width:0}
+.game-switch-text b{display:block;font-size:13.5px;color:#F4F1E4;margin-bottom:4px}
+.game-switch-text small{display:block;font-size:10.5px;line-height:1.45;color:#9EB3B9}
+.toggle-switch{flex:none;width:46px;height:26px;border-radius:999px;border:1px solid rgba(143,182,194,.35);background:#1B2C35;padding:2px;cursor:pointer;position:relative;transition:background .2s,border-color .2s}
+.toggle-knob{display:block;width:20px;height:20px;border-radius:50%;background:#8EA5AC;transition:transform .2s,background .2s}
+.toggle-switch.on{background:#FFC857;border-color:#FFC857}
+.toggle-switch.on .toggle-knob{transform:translateX(19px);background:#142129}
+.me-actions .mini-btn{height:24px;font-size:9px;padding:0 7px}
+.me-actions .mini-btn.publish-mini{border-color:rgba(255,200,87,.5);color:#FFD98A;background:rgba(255,200,87,.1)}
+.me-private-badge{border:1px solid rgba(143,182,194,.35)}
+.bottom-nav.player-mode .nav-btn .nav-orb svg.orb-play,
+.bottom-nav.player-mode .nav-btn .nav-orb svg.orb-pause,
+.bottom-nav.player-mode .nav-btn.active .nav-orb svg.orb-play,
+.bottom-nav.player-mode .nav-btn.active .nav-orb svg.orb-pause{fill:currentColor;color:#13201F}
+#view-create.showing-result > .section-head,
+#view-create.showing-result #create-mode-switch{display:none}
+.result-head-bar{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px;padding:2px 2px 0}
+.result-head-bar b{font-size:17px;color:#F4F1E4;letter-spacing:.02em}
+.result-head-bar span{font-size:11px;color:#FFC857;font-weight:700}
+.me-info .meta .badge{border-radius:5px;line-height:1.3}
+.player-title-row h2{text-wrap:balance;overflow-wrap:break-word}
+<style id="smart-create-filter-v3">
+/* ===== Smart prompt chips + AI expand preview (Plan A) & feed filter v3 ===== */
+.prompt-ai-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px}
+.prompt-ai-btn{border:1px solid rgba(255,200,87,.34);background:rgba(255,200,87,.09);color:#FFD98A;font-size:11.5px;font-weight:800;border-radius:10px;padding:7px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:.18s;white-space:nowrap}
+.prompt-ai-btn:hover:not(:disabled){background:rgba(255,200,87,.16);border-color:rgba(255,200,87,.55)}
+.prompt-ai-btn:disabled{opacity:.42;cursor:not-allowed;border-color:rgba(232,241,236,.12);color:#8FA3A8;background:rgba(232,241,236,.03)}
+.prompt-ai-btn.loading{color:#13201F;background:#FFC857;border-color:#FFC857;opacity:1}
+.prompt-ai-tip{font-size:10.5px;color:#7E969E;text-align:right;line-height:1.4}
+.prompt-undo-btn{border:1px solid rgba(143,182,194,.28);background:rgba(143,182,194,.1);color:#BFE0EA;font-size:10.5px;font-weight:700;border-radius:8px;padding:5px 9px;cursor:pointer;white-space:nowrap}
+.prompt-undo-btn:hover{border-color:rgba(255,200,87,.45);color:#FFD98A}
+.chips-subhead{display:flex;align-items:center;justify-content:space-between;margin-top:11px;margin-bottom:6px}
+.chips-subhead span{font-size:10.5px;font-weight:700;color:#9DB0B4}
+.chips-subhead button{border:0;background:transparent;color:#FFC857;font-size:10.5px;font-weight:700;padding:3px 4px;cursor:pointer;border-radius:6px}
+.chips-subhead button:hover{background:rgba(255,200,87,.08)}
+#prompt-panel .example-chips{flex-wrap:nowrap;overflow-x:auto;margin-top:0;padding-bottom:2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#prompt-panel .example-chips::-webkit-scrollbar{display:none}
+#prompt-panel .example-chips button{flex:0 0 auto;padding:6px 11px;font-size:11px;border-radius:99px;font-weight:600;border-color:rgba(232,241,236,.12);background:#13222B;color:#C8D6D8;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#prompt-panel .example-chips button:hover{border-color:rgba(255,200,87,.45);color:#FFD98A;background:rgba(255,200,87,.08)}
+#prompt-panel .example-chips button.ai-chip{border-color:rgba(255,200,87,.32);color:#FFD98A}
+
+.prompt-ai-preview{margin-top:10px;border:1px solid rgba(255,200,87,.28);background:linear-gradient(165deg,#16262F,#0E1B22);border-radius:16px;padding:12px 12px 11px;box-shadow:0 12px 28px rgba(0,0,0,.24)}
+.pa-preview-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:10px}
+.pa-title{font-size:12.5px;font-weight:800;color:#F0EFE4;line-height:1.4}
+.pa-title span{display:block;font-size:10px;font-weight:500;color:#8FA3A8;margin-top:2px}
+.pa-close{width:24px;height:24px;border-radius:50%;border:1px solid rgba(232,241,236,.12);background:rgba(232,241,236,.04);color:#9DB0B4;font-size:12px;cursor:pointer;flex:0 0 24px;display:grid;place-items:center;padding:0}
+.pa-close:hover{color:#F0EFE4;border-color:rgba(255,200,87,.4)}
+.pa-tabs{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px;margin-bottom:9px}
+.pa-tabs::-webkit-scrollbar{display:none}
+.pa-tabs button{flex:1 0 auto;border:1px solid rgba(232,241,236,.1);background:#0C171D;color:#9DB0B4;font-size:11px;font-weight:700;border-radius:9px;padding:7px 9px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.pa-tabs button.active{background:rgba(255,200,87,.15);border-color:rgba(255,200,87,.55);color:#FFD98A}
+.pa-rec{font-style:normal;font-size:9px;font-weight:800;padding:1px 4px;border-radius:4px;background:#FFC857;color:#13201F}
+.pa-body{background:rgba(9,17,21,.72);border:1px solid rgba(232,241,236,.07);border-radius:12px;padding:10px 11px}
+.pa-badges{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:7px}
+.pa-badges span{font-size:9.5px;font-weight:700;color:#9FC7D2;background:rgba(143,182,194,.1);border:1px solid rgba(143,182,194,.18);border-radius:5px;padding:2px 6px}
+.pa-text{margin:0;font-size:12px;line-height:1.72;color:#F0EFE4;user-select:text}
+.pa-foot{margin:7px 0 0;font-size:9.5px;color:#6E848A;line-height:1.5}
+.pa-actions{display:flex;gap:7px;margin-top:10px}
+.pa-actions button{flex:1;min-height:38px;border-radius:11px;font-size:11.5px;font-weight:800;cursor:pointer;padding:6px 8px;transition:.16s}
+.pa-apply-primary{border:0;background:#FFC857;color:#13201F;box-shadow:0 6px 16px rgba(255,200,87,.18)}
+.pa-apply-primary:hover{background:#FFD266}
+.pa-apply-ghost{border:1px solid rgba(255,200,87,.35);background:rgba(255,200,87,.07);color:#FFD98A}
+.pa-apply-ghost:hover{background:rgba(255,200,87,.14)}
+.pa-stale{margin:8px 0 0;font-size:10px;color:#FFD98A;background:rgba(255,200,87,.07);border-radius:7px;padding:5px 8px}
+
+/* Feed quick filter horizontal chips */
+.quick-filter-row{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:2px 0 9px;margin-bottom:8px;scrollbar-width:none;-webkit-overflow-scrolling:touch;border-bottom:1px solid rgba(232,241,236,.06)}
+.quick-filter-row::-webkit-scrollbar{display:none}
+.quick-chip{flex:0 0 auto;border:1px solid rgba(232,241,236,.11);background:#12212A;color:#B5C7CB;font-size:11px;font-weight:700;border-radius:99px;padding:6px 12px;cursor:pointer;transition:.16s;white-space:nowrap}
+.quick-chip:hover{border-color:rgba(255,200,87,.4);color:#FFD98A}
+.quick-chip.active{background:#FFC857;border-color:#FFC857;color:#13201F;box-shadow:0 4px 12px rgba(255,200,87,.2)}
+#view-feed .active-filters:empty{display:none;margin:0}
+#view-feed .active-filters{margin-bottom:10px}
+
+/* Filter count badge replacing tiny dot */
+#filter-dot.filter-dot{display:none;position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:#FFC857;color:#13201F;font-size:9.5px;font-weight:900;line-height:16px;text-align:center;box-shadow:0 0 0 2px #091115;font-style:normal}
+#filter-dot.filter-dot.show{display:block}
+#open-filter{position:relative;overflow:visible}
+
+/* Filter sheet with scrollable body + sticky footer */
+#filter-layer .filter-sheet{display:flex;flex-direction:column;overflow:hidden;max-height:88%;padding-bottom:0}
+.filter-sheet-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding-bottom:4px;scrollbar-width:none}
+.filter-sheet-body::-webkit-scrollbar{display:none}
+#filter-layer .filter-group{margin-bottom:12px}
+#filter-layer .filter-group > label{font-size:11.5px;color:#D7E3E5;margin-bottom:7px;display:flex;align-items:center;gap:6px}
+#filter-layer .filter-group > label small{font-size:9.5px;color:#6E848A;font-weight:500}
+#filter-layer .filter-group .opt-pills{gap:6px}
+#filter-layer .filter-group .opt-pills button{padding:6px 10px;font-size:11px;border-radius:99px}
+.filter-pure-note{margin:-2px 0 12px;font-size:10.5px;line-height:1.55;color:#8FB6C2;background:rgba(143,182,194,.08);border:1px solid rgba(143,182,194,.16);border-radius:9px;padding:7px 9px}
+.filter-sheet-footer{flex:0 0 auto;margin:0;padding:11px 0 calc(14px + env(safe-area-inset-bottom));border-top:1px solid rgba(232,241,236,.08);background:#111F27}
+.filter-sheet-footer .primary-btn{transition:opacity .16s,background .16s}
+.filter-sheet-footer .primary-btn:disabled{opacity:.42;cursor:not-allowed;box-shadow:none}
+
+/* Empty state relax chips */
+.relax-wrap{margin:0 auto 14px;text-align:left;max-width:290px;background:rgba(255,200,87,.05);border:1px solid rgba(255,200,87,.16);border-radius:13px;padding:9px 11px}
+.relax-title{display:block;font-size:10.5px;color:#9DB0B4;margin-bottom:7px;font-weight:700}
+.relax-chips{display:flex;flex-wrap:wrap;gap:6px}
+.relax-chip{border:1px solid rgba(255,200,87,.36);background:rgba(255,200,87,.1);color:#FFD98A;font-size:10.5px;font-weight:700;border-radius:99px;padding:5px 10px;cursor:pointer}
+.relax-chip:hover{background:rgba(255,200,87,.2)}
 </style>
 </head>
 <body>
@@ -985,20 +1105,20 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     <div class="intro-kicker"><i></i> INTERACTIVE DEMO · 2026</div>
     <h2><span>MIDNIGHT</span><span>NEON</span></h2>
     <p class="cn-title">午夜霓虹 · 可玩的产品试玩页</p>
-    <p class="lead">一句话生成一首歌，自动配上一套节奏谱面，发布到广场，再被玩到、被点赞、被再创作。右边是一个完整可交互的小世界。</p>
+    <p class="lead">先出歌词、你确认后再生成音乐；节奏游玩可开可关。输入一句话时灵感胶囊会跟着变，点「AI 补全灵感」先看 3 版扩写预览再决定采不采用。</p>
     <div class="feature-grid">
-      <div class="feature-pill"><b>♫</b> 真实可玩的节奏试玩</div>
-      <div class="feature-pill"><b>✦</b> 模拟 AI 音乐生成</div>
-      <div class="feature-pill"><b>◎</b> 筛选 · 搜索 · 点赞</div>
-      <div class="feature-pill"><b>✎</b> 举报 · 发布 · 我的</div>
+      <div class="feature-pill"><b>✎</b> 先词后曲 · 确认出歌</div>
+      <div class="feature-pill"><b>♫</b> 节奏试玩 · 纯享试听</div>
+      <div class="feature-pill"><b>◎</b> 曲风快筛 · AI 灵感补全</div>
+      <div class="feature-pill"><b>✦</b> 默认私有 · 自主公开</div>
     </div>
     <div class="guide-card">
       <div class="guide-title">试玩指南 <span>4 STEPS</span></div>
       <ol>
-        <li><b>1</b><div><em>广场</em>：点作品大封面进入午夜蓝歌曲详情；上下滑切换上一首 / 下一首，底栏中间键会从「＋创作」变成播放 / 暂停；点评论可打开半屏评论抽屉发评论；点「试玩」直接进入节奏游戏。</div></li>
-        <li><b>2</b><div><em>创作</em>：输入一句话模拟生成 AI 歌曲；选「带人声」可切 AI 写词 / 自己写，生成后还能改歌词；也可以切到「本地合成」或「导入音频」，挑一个谱面模板。</div></li>
-        <li><b>3</b><div><em>发布</em>：生成完成后先试玩，再点「发布到广场」，新作品会出现在广场和「我的」。</div></li>
-        <li><b>4</b><div><em>我的</em>：查看你的夜间电台、作品数据，或对任何作品点「再创作」。</div></li>
+        <li><b>1</b><div><em>广场与筛选</em>：排序下方可横滑「曲风·心情」快筛胶囊一键切换；右上筛选弹窗支持曲风、人声、心情、纯享/谱面联动筛选，底部实时显示「查看 N 首」，筛空可一键放宽。</div></li>
+        <li><b>2</b><div><em>智能灵感与先词后曲</em>：输入如「摇滚」下方胶囊即时变成相关方向，点「✦ AI 补全灵感」看 3 个风格版本预览，「采用」后还能「↩ 恢复原文」；带人声先确认歌词再出歌。</div></li>
+        <li><b>3</b><div><em>游戏开关</em>：创作页「生成节奏游玩」关掉后，直接生成纯享音乐，结果页主按钮变为「试听这首歌」，点它进入听歌页而不是「开始演出」。</div></li>
+        <li><b>4</b><div><em>保存与公开</em>：歌曲生成后自动保存到「我的」（默认未公开）；试玩或试听后，可在结果卡或「我的」点「公开到广场」，也能随时「转私有」撤下。</div></li>
       </ol>
       <div class="key-hints">
         <span>4 轨 <kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd></span>
@@ -1047,7 +1167,7 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
             <input id="search-input" maxlength="50" placeholder="搜索歌曲 / 作者 / 标签" aria-label="搜索作品">
           </label>
-          <button class="icon-btn" id="open-filter" aria-label="筛选作品">
+          <button class="icon-btn" id="open-filter" aria-label="筛选作品" data-el="feed-open-filter">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg>
             <span class="filter-dot" id="filter-dot"></span>
           </button>
@@ -1061,6 +1181,7 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
           <span class="feed-count" id="feed-count">共 9 首作品</span>
         </div>
 
+        <div class="quick-filter-row" id="quick-filter-row" aria-label="曲风与心情快捷筛选"></div>
         <div class="active-filters" id="active-filters"></div>
         <div class="feed-list" id="feed-list"></div>
 
@@ -1068,6 +1189,10 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
           <div class="empty-icon">🌙</div>
           <h3>没有找到匹配的作品</h3>
           <p>换个筛选条件，或清空搜索关键词再试试。</p>
+          <div class="relax-wrap" id="feed-relax-wrap" hidden>
+            <span class="relax-title">保留其余条件，只去掉：</span>
+            <div class="relax-chips" id="feed-relax-chips"></div>
+          </div>
           <button class="ghost-btn" id="empty-reset">重置筛选</button>
         </div>
 
@@ -1109,13 +1234,18 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
               <label for="prompt-input" id="prompt-label">描述你想要的音乐</label>
               <span id="prompt-count">0 / 500</span>
             </div>
-            <textarea id="prompt-input" maxlength="500" rows="4" placeholder="例如：赛博朋克雨夜，112 BPM，合成器前奏铺底，45–60 秒，带一点孤独感…"></textarea>
-            <div class="example-chips" id="example-chips">
-              <button type="button" data-prompt="赛博朋克雨夜，112 BPM，合成器前奏铺底，带一点孤独感，45–60 秒">赛博雨夜</button>
-              <button type="button" data-prompt="午夜城市环线，128 BPM，带人声，副歌明亮，像一场没有终点的夜行">午夜环线</button>
-              <button type="button" data-prompt="复古像素游戏，140 BPM，8-bit 主旋律，高能电子鼓，纯音乐">像素心跳</button>
-              <button type="button" data-prompt="下班后的晚风，96 BPM，lo-fi 鼓点，松弛的合成器铺底，45 秒">下班以后</button>
+            <textarea id="prompt-input" maxlength="500" rows="4" placeholder="例如：摇滚的歌曲、国风 雨夜，或点下方胶囊 / AI 补全灵感…" data-el="create-prompt-input"></textarea>
+            <div class="prompt-ai-bar">
+              <button type="button" class="prompt-ai-btn" id="prompt-ai-fill-btn" data-el="prompt-ai-expand" disabled title="先写至少两个字，再让 AI 补全">✦ AI 补全灵感</button>
+              <span class="prompt-ai-tip" id="prompt-ai-tip">先看预览，确认后再替换原文</span>
+              <button type="button" class="prompt-undo-btn" id="prompt-undo-btn" hidden data-el="prompt-undo">↩ 恢复原文</button>
             </div>
+            <div class="prompt-ai-preview" id="prompt-ai-preview" hidden></div>
+            <div class="chips-subhead">
+              <span id="example-chips-label">灵感推荐 · 点击填入</span>
+              <button type="button" id="example-chips-refresh" aria-label="换一批灵感">换一批 ↻</button>
+            </div>
+            <div class="example-chips" id="example-chips"></div>
           </div>
 
           <div class="voice-row" id="voice-row">
@@ -1134,12 +1264,20 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
                 <button type="button" data-lyric-mode="user" role="tab" aria-selected="false">自己写</button>
               </div>
             </div>
-            <p class="lyrics-hint" id="lyrics-ai-hint">会根据你的描述生成主歌 + 副歌，生成后还能改。</p>
-            <div class="lyrics-editor-wrap" id="lyrics-editor-wrap" hidden>
-              <textarea id="lyrics-input" maxlength="500" rows="5" placeholder="写下你的歌词，一行一句。只写几句也可以，AI 会按歌词生成旋律…"></textarea>
+            <p class="lyrics-hint" id="lyrics-ai-hint">先出歌词 → 你确认这版词 → 再开始生成音乐。改词要在出歌前改，歌声才会唱你的版本。</p>
+            <div class="lyrics-status-bar missing" id="lyrics-status-bar" role="status">
+              <span class="lyrics-status-dot" aria-hidden="true"></span>
+              <span id="lyrics-status-text">还没有歌词 · 点「AI 帮我写词」或直接输入</span>
+            </div>
+            <div class="lyrics-editor-wrap" id="lyrics-editor-wrap">
+              <textarea id="lyrics-input" maxlength="1000" rows="7" aria-label="歌词内容" placeholder="写下你的歌词，一行一句。也可以点「AI 帮我写词」先出一版再改…"></textarea>
               <div class="lyrics-tools">
-                <span class="lyrics-count" id="lyrics-count">0 行 · 0 / 500</span>
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <span class="lyrics-count" id="lyrics-count">0 行 · 0 / 1000</span>
+                  <span class="lyrics-count" style="color:#7E969E">出歌前随时改 · 不丢行</span>
+                </div>
                 <div class="lyrics-tool-btns">
+                  <button type="button" class="lyrics-tool-btn accent" id="lyrics-ai-write-btn" data-el="lyrics-ai-write">AI 帮我写词</button>
                   <button type="button" class="lyrics-tool-btn" id="lyrics-example-btn">填入示例</button>
                   <button type="button" class="lyrics-tool-btn" id="lyrics-complete-btn">帮我补全</button>
                 </div>
@@ -1154,7 +1292,15 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
 
           <div class="divider"></div>
 
-          <div class="template-block">
+          <div class="game-switch-row" id="game-switch-row">
+            <div class="game-switch-text">
+              <b>生成节奏游玩</b>
+              <small id="game-switch-desc">开启后可选谱面模板，生成后可进入「开始演出」</small>
+            </div>
+            <button type="button" class="toggle-switch on" id="game-toggle" role="switch" aria-checked="true" aria-label="生成节奏游玩" data-el="game-toggle"><span class="toggle-knob"></span></button>
+          </div>
+
+          <div class="template-block" id="template-block">
             <div class="field-head" style="margin-bottom:0">
               <span class="field-label">谱面模板</span>
               <span class="template-summary" id="template-summary">轨道 · 4 轨 · 混合</span>
@@ -1212,7 +1358,7 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
         </div>
         <div class="stat-grid" id="me-stats"></div>
         <div class="section-title">
-          <h2>我发布的作品</h2>
+          <h2>我的作品</h2>
           <span id="me-count"></span>
         </div>
         <div class="me-list" id="me-list"></div>
@@ -1245,40 +1391,89 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     <!-- ===== 筛选底部弹层 ===== -->
     <div class="sheet-layer" id="filter-layer" hidden role="dialog" aria-modal="true" aria-label="筛选作品">
       <div class="sheet-backdrop" data-close="filter"></div>
-      <div class="sheet">
+      <div class="sheet filter-sheet">
         <div class="sheet-handle"></div>
-        <div class="sheet-head">
+        <div class="sheet-head" style="margin-bottom:10px">
           <h2>筛选作品</h2>
           <button class="sheet-close" data-close="filter" aria-label="关闭筛选">✕</button>
         </div>
-        <div class="filter-group">
-          <label>玩法模式</label>
-          <div class="opt-pills" id="filter-mode">
+        <div class="filter-sheet-body" id="filter-sheet-body">
+          <div class="filter-group">
+            <label>曲风风格 <small>单选</small></label>
+            <div class="opt-pills" id="filter-genre">
+            <button type="button" data-value="all" class="active">全部</button>
+            <button type="button" data-value="rock">摇滚</button>
+            <button type="button" data-value="guofeng">国风</button>
+            <button type="button" data-value="electronic">电子</button>
+            <button type="button" data-value="pop">流行</button>
+            <button type="button" data-value="hiphop">说唱</button>
+            <button type="button" data-value="rnb">R&B</button>
+            <button type="button" data-value="folk">民谣</button>
+            <button type="button" data-value="jazz">爵士</button>
+            <button type="button" data-value="lofi">Lo-fi</button>
+            <button type="button" data-value="light">轻音乐</button>
+          </div>
+          </div>
+          <div class="filter-group">
+            <label>人声形式 <small>按是否带演唱筛选</small></label>
+            <div class="opt-pills" id="filter-vocals">
+            <button type="button" data-value="all" class="active">全部</button>
+            <button type="button" data-value="vocal">带人声</button>
+            <button type="button" data-value="instrumental">纯音乐</button>
+          </div>
+          </div>
+          <div class="filter-group">
+            <label>心情 · 场景</label>
+            <div class="opt-pills" id="filter-mood">
+            <button type="button" data-value="all" class="active">全部</button>
+            <button type="button" data-value="hotblood">热血</button>
+            <button type="button" data-value="heal">治愈</button>
+            <button type="button" data-value="emo">深夜 emo</button>
+            <button type="button" data-value="rain">雨夜</button>
+            <button type="button" data-value="retro">复古</button>
+            <button type="button" data-value="romance">浪漫</button>
+          </div>
+          </div>
+          <div class="filter-group">
+            <label>游玩方式</label>
+            <div class="opt-pills" id="filter-play">
+            <button type="button" data-value="all" class="active">全部</button>
+            <button type="button" data-value="playable">有谱面可玩</button>
+            <button type="button" data-value="pure">纯享音乐</button>
+          </div>
+          </div>
+          <div id="filter-chart-params">
+            <div class="filter-group">
+              <label>轨道类型 <small>有谱面作品适用</small></label>
+              <div class="opt-pills" id="filter-mode">
             <button type="button" data-value="all" class="active">全部</button>
             <button type="button" data-value="lane">轨道</button>
             <button type="button" data-value="trackless">无轨</button>
             <button type="button" data-value="ring">圆盘</button>
           </div>
-        </div>
-        <div class="filter-group">
-          <label>难度</label>
-          <div class="opt-pills" id="filter-difficulty">
+            </div>
+            <div class="filter-group">
+              <label>难度 <small>选难度自动只看有谱面作品</small></label>
+              <div class="opt-pills" id="filter-difficulty">
             <button type="button" data-value="all" class="active">全部</button>
             <button type="button" data-value="low">低（1–4）</button>
             <button type="button" data-value="mid">中（5–8）</button>
             <button type="button" data-value="high">高（9–12）</button>
           </div>
-        </div>
-        <div class="filter-group">
-          <label>BPM</label>
-          <div class="opt-pills" id="filter-bpm">
+            </div>
+          </div>
+          <p class="filter-pure-note" id="filter-pure-note" hidden>已选「纯享音乐」：轨道类型与难度已收起并忽略，仍可正常按曲风、人声和 BPM 筛选。</p>
+          <div class="filter-group" style="margin-bottom:2px">
+            <label>速度节奏（BPM）</label>
+            <div class="opt-pills" id="filter-bpm">
             <button type="button" data-value="all" class="active">全部</button>
-            <button type="button" data-value="low">低（≤105）</button>
-            <button type="button" data-value="mid">中（106–125）</button>
-            <button type="button" data-value="high">高（≥126）</button>
+            <button type="button" data-value="low">慢速 ≤105</button>
+            <button type="button" data-value="mid">中速 106–125</button>
+            <button type="button" data-value="high">高速 ≥126</button>
+          </div>
           </div>
         </div>
-        <div class="sheet-actions">
+        <div class="sheet-actions filter-sheet-footer">
           <button class="ghost-btn" id="filter-reset" type="button">重置</button>
           <button class="primary-btn" id="filter-apply" type="button">查看作品</button>
         </div>
@@ -1463,6 +1658,7 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
   function styleLabel(s) { return ({ dot: '点按', hold: '长按', mixed: '混合' })[s] || '混合'; }
   function modeName(m) { return ({ lane: '轨道', trackless: '无轨', ring: '圆盘' })[m] || '轨道'; }
   function modeText(t) {
+    if (t && t.gameEnabled === false) return '纯享音乐';
     if (t.mode === 'lane') return `${t.lanes} 轨 · ${styleLabel(t.noteStyle)}`;
     if (t.mode === 'trackless') return `无轨 · ${styleLabel(t.noteStyle)}`;
     return `圆盘 · ${styleLabel(t.noteStyle)}`;
@@ -1505,16 +1701,685 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     { id: 't-neon', title: '霓虹残影', artist: '夜行客', bpm: 132, difficulty: 9, mode: 'ring', lanes: 12, noteStyle: 'mixed', tags: ['Cyberpunk', '高速'], audioSource: 'ai', durationMs: 58000, likes: 862, plays: 3610, coverSeed: 5, chartSeed: 57, createdAt: NOW - 1000 * 60 * 60 * 20, owner: true, status: 'visible', mark: 'V', prompt: '霓虹残影 132 BPM 高速赛博朋克 带人声', hasVocals: true, lyrics: makeLyrics(['是谁把夜色 调成霓虹色', '残影一闪而过 像你的轮廓', '加速的心跳 追上末班车', '别回头 城市正在为我们闪烁', '这一秒 让世界慢下来']) },
     { id: 't-after', title: '下班以后', artist: '小满', bpm: 104, difficulty: 3, mode: 'trackless', lanes: 8, noteStyle: 'dot', tags: ['City Pop', '轻松'], audioSource: 'local_synth', durationMs: 48000, likes: 641, plays: 2310, coverSeed: 0, chartSeed: 68, createdAt: NOW - 1000 * 60 * 60 * 26, owner: false, status: 'visible', mark: 'N', prompt: '', hasVocals: false, lyrics: null },
     { id: 't-star', title: '星港漫游', artist: 'Vega', bpm: 124, difficulty: 7, mode: 'lane', lanes: 6, noteStyle: 'mixed', tags: ['Synthwave', '太空'], audioSource: 'ai', durationMs: 54000, likes: 412, plays: 1220, coverSeed: 2, chartSeed: 77, createdAt: NOW - 1000 * 60 * 60 * 30, owner: false, status: 'visible', mark: 'X', prompt: '', hasVocals: false, lyrics: null },
-    { id: 't-old', title: '旧磁带', artist: '夜行客', bpm: 90, difficulty: 2, mode: 'lane', lanes: 4, noteStyle: 'dot', tags: ['Vaporwave', '怀旧'], audioSource: 'local_synth', durationMs: 48000, likes: 204, plays: 890, coverSeed: 1, chartSeed: 81, createdAt: NOW - 1000 * 60 * 60 * 48, owner: true, status: 'hidden', mark: 'M', prompt: '', hasVocals: false, lyrics: null }
+    { id: 't-old', title: '旧磁带', artist: '夜行客', bpm: 90, difficulty: 2, mode: 'lane', lanes: 4, noteStyle: 'dot', tags: ['Vaporwave', '怀旧'], audioSource: 'local_synth', durationMs: 48000, likes: 204, plays: 890, coverSeed: 1, chartSeed: 81, createdAt: NOW - 1000 * 60 * 60 * 48, owner: true, status: 'hidden', mark: 'M', prompt: '', hasVocals: false, lyrics: null },
+    { id: 't-rock', title: '逆光呐喊', artist: '野火乐队', bpm: 136, difficulty: 9, mode: 'lane', lanes: 6, noteStyle: 'mixed', tags: ['摇滚', '热血'], audioSource: 'ai', durationMs: 52000, likes: 368, plays: 4120, coverSeed: 3, chartSeed: 91, createdAt: NOW - 1000 * 60 * 60 * 31, owner: false, status: 'visible', mark: 'V', prompt: '热血流行摇滚，136 BPM，失真电吉他扫弦与鼓组推进，男声高亢呐喊，唱冲破黑夜的不甘', hasVocals: true, gameEnabled: true, lyrics: makeLyrics(['把黑夜踩碎在脚下', '让引擎烧穿这末班晚霞', '迎着逆光往前闯 哪怕满身是伤', '把那句不甘心 喊到天边都发亮']) },
+    { id: 't-guofeng', title: '长安月下', artist: '青梧', bpm: 92, difficulty: 4, mode: 'trackless', lanes: 8, noteStyle: 'hold', tags: ['国风', '治愈'], audioSource: 'ai', durationMs: 54000, likes: 336, plays: 3560, coverSeed: 4, chartSeed: 93, createdAt: NOW - 1000 * 60 * 60 * 34, owner: false, status: 'visible', mark: 'N', prompt: '国风古风音乐，92 BPM，古筝与竹笛前奏，琵琶点缀，温柔女声唱长安月色与山水相逢', hasVocals: true, gameEnabled: true, lyrics: makeLyrics(['春风十里拂过柳梢头', '燕归梁上呢喃旧温柔', '青山绿水绕 人间好时节', '愿把此情 长留在这山水间']) },
+    { id: 't-rap', title: '凌晨三点 Flow', artist: 'K-Drift', bpm: 96, difficulty: 8, mode: 'lane', lanes: 4, noteStyle: 'dot', tags: ['说唱', '嘻哈'], audioSource: 'ai', durationMs: 50000, likes: 305, plays: 2890, coverSeed: 5, chartSeed: 95, createdAt: NOW - 1000 * 60 * 60 * 38, owner: false, status: 'visible', mark: 'M', prompt: 'Boombap 说唱嘻哈，96 BPM，黑胶采样与沉重鼓点，男声快节奏 flow 唱午夜街头奋斗', hasVocals: true, gameEnabled: true, lyrics: makeLyrics(['凌晨三点的路灯还亮着', '脚步声踩准了底鼓的拍', '把昨天写进韵脚里', '下一句押给不服输的未来']) },
+    { id: 't-jazz-pure', title: '午夜蓝调咖啡馆', artist: '慢半拍三重奏', bpm: 84, difficulty: 2, mode: 'lane', lanes: 4, noteStyle: 'hold', tags: ['爵士', '纯音乐'], audioSource: 'ai', durationMs: 58000, likes: 276, plays: 2210, coverSeed: 1, chartSeed: 97, createdAt: NOW - 1000 * 60 * 60 * 44, owner: false, status: 'visible', mark: 'Z', prompt: '慵懒爵士纯音乐，84 BPM，低音提琴 walking bass、钢琴和弦与柔和萨克斯独奏，深夜咖啡馆放松', hasVocals: false, gameEnabled: false, lyrics: null },
+    { id: 't-piano-pure', title: '雨停之后', artist: 'Mori', bpm: 72, difficulty: 1, mode: 'trackless', lanes: 8, noteStyle: 'dot', tags: ['轻音乐', '纯钢琴', '治愈'], audioSource: 'ai', durationMs: 56000, likes: 228, plays: 1980, coverSeed: 2, chartSeed: 99, createdAt: NOW - 1000 * 60 * 60 * 52, owner: false, status: 'visible', mark: 'X', prompt: '纯钢琴独奏轻音乐，72 BPM，雨滴渐停后的窗边安静旋律，治愈助眠，不带人声', hasVocals: false, gameEnabled: false, lyrics: null }
   ];
+
+  /* ---------- 智能筛选（曲风/人声/心情/游玩）与智能提示词补全 V3 ---------- */
+  const FILTER_GENRE_OPTS = [
+    { value: 'all', label: '全部' }, { value: 'rock', label: '摇滚' }, { value: 'guofeng', label: '国风' },
+    { value: 'electronic', label: '电子' }, { value: 'pop', label: '流行' }, { value: 'hiphop', label: '说唱' },
+    { value: 'rnb', label: 'R&B' }, { value: 'folk', label: '民谣' }, { value: 'jazz', label: '爵士' },
+    { value: 'lofi', label: 'Lo-fi' }, { value: 'light', label: '轻音乐' }
+  ];
+  const FILTER_VOCAL_OPTS = [
+    { value: 'all', label: '全部' }, { value: 'vocal', label: '带人声' }, { value: 'instrumental', label: '纯音乐' }
+  ];
+  const FILTER_MOOD_OPTS = [
+    { value: 'all', label: '全部' }, { value: 'hotblood', label: '热血' }, { value: 'heal', label: '治愈' },
+    { value: 'emo', label: '深夜 emo' }, { value: 'rain', label: '雨夜' }, { value: 'retro', label: '复古' },
+    { value: 'romance', label: '浪漫' }
+  ];
+  const FILTER_PLAY_OPTS = [
+    { value: 'all', label: '全部' }, { value: 'playable', label: '有谱面可玩' }, { value: 'pure', label: '纯享音乐' }
+  ];
+  const FEED_DEFAULT_FILTERS = { genre: 'all', vocals: 'all', mood: 'all', play: 'all', mode: 'all', difficulty: 'all', bpm: 'all' };
+  function defaultFeedFilters() { return { ...FEED_DEFAULT_FILTERS }; }
+
+  function cleanMatchText(s) {
+    return String(s || '').replace(/赛博朋克|cyberpunk/gi, '赛博');
+  }
+  const GENRE_MATCHERS = [
+    { value: 'rock', label: '摇滚', re: /摇滚|(?<!赛博)朋克|硬摇|英伦|britpop|grunge|punk|rock/i },
+    { value: 'guofeng', label: '国风', re: /国风|古风|古筝|竹笛|琵琶|中国风|汉服|长安|山水|戏腔|京剧|民乐/i },
+    { value: 'hiphop', label: '说唱', re: /说唱|嘻哈|hip[-\s]?hop|rap\b|trap\b|boombap|饶舌|flow\b/i },
+    { value: 'rnb', label: 'R&B', re: /r&b|rnb|节奏布鲁斯|灵魂乐|soul\b/i },
+    { value: 'folk', label: '民谣', re: /民谣|folk|木吉他指弹|指弹吉他/i },
+    { value: 'jazz', label: '爵士', re: /爵士|jazz|蓝调|萨克斯|swing\b/i },
+    { value: 'lofi', label: 'Lo-fi', re: /lo[-\s]?fi|低保真/i },
+    { value: 'light', label: '轻音乐', re: /轻音乐|纯钢琴|钢琴独奏|古典|classical|器乐纯享/i },
+    { value: 'pop', label: '流行', re: /流行|pop\b|city\s*pop|dream\s*pop|kpop|k-pop|jpop|j-pop|抒情|情歌/i },
+    { value: 'electronic', label: '电子', re: /电子|电音|synth|赛博|deep\s*house|house\b|edm\b|techno|chiptune|8-?bit|像素|dubstep|vaporwave|future\s*bass/i }
+  ];
+  // Note: avoid regex lookbehind for maximum browser compatibility — cleanMatchText already removed 赛博朋克.
+  GENRE_MATCHERS[0].re = /摇滚|朋克|硬摇|英伦|britpop|grunge|punk|rock/i;
+  const MOOD_MATCHERS = [
+    { value: 'hotblood', label: '热血', re: /热血|燃|高能|高速|炸|亢奋|战斗|运动|冲劲|不认输|嘶吼/i },
+    { value: 'heal', label: '治愈', re: /治愈|放松|轻松|舒缓|温柔|助眠|晚风|松弛|柔和|chill|慢下来|晚安/i },
+    { value: 'emo', label: '深夜 emo', re: /emo|深夜|孤独|失恋|伤感|难过|遗憾|忧郁|失眠|分别|孤独感/i },
+    { value: 'rain', label: '雨夜', re: /雨|rain|潮湿/i },
+    { value: 'retro', label: '复古', re: /复古|怀旧|磁带|80年代|港风|vaporwave|蒸汽波|黑胶/i },
+    { value: 'romance', label: '浪漫', re: /浪漫|恋爱|甜|心动|告白|约会|暧昧|情人/i }
+  ];
+  function optLabel(opts, val) {
+    const o = opts.find(x => x.value === val);
+    return o ? o.label : val;
+  }
+  function matchTagsFromMatchers(text, matchers) {
+    const t = cleanMatchText(text).toLowerCase();
+    return matchers.filter(m => m.re.test(t)).map(m => m.value);
+  }
+  function getTrackGenres(t) {
+    const txt = [...(t.tags || []), t.prompt || '', t.title || ''].join(' ');
+    return matchTagsFromMatchers(txt, GENRE_MATCHERS);
+  }
+  function getTrackMoods(t) {
+    const txt = [...(t.tags || []), t.prompt || '', t.title || ''].join(' ');
+    return matchTagsFromMatchers(txt, MOOD_MATCHERS);
+  }
+
+  /* ---- 提示词知识库：曲风家族 × 修饰意图 动态组合 ---- */
+  const PROMPT_KB = [
+    {
+      key: 'rock', label: '摇滚', re: /摇滚|(?<![\u4e00-\u9fa5])rock|朋克|英伦摇滚|硬摇/i,
+      simpleRe: /摇滚|朋克|硬摇|rock/i,
+      subs: [
+        { label: '热血朋克', style: '热血朋克流行摇滚', bpm: 140, inst: '失真电吉他强力扫弦与急促双踩鼓组推进', lead: '尖锐的吉他 riff 反复冲顶' },
+        { label: '英伦独立', style: '英伦独立摇滚', bpm: 118, inst: '清音电吉他分解和弦与弹性贝斯律动，鼓点松弛', lead: '朦胧的合唱效果电吉他铺底' },
+        { label: '抒情摇滚', style: '抒情摇滚', bpm: 86, inst: '木吉他指弹与钢琴前奏铺底，副歌鼓组与失真电吉他长音推高', lead: '弦乐群托住电吉他独奏旋律' },
+        { label: '硬摇滚', style: '经典硬摇滚', bpm: 128, inst: '厚重贝斯线条与双吉他 riff 对飙，鼓点扎实有冲击力', lead: '带哇音踏板的布鲁斯吉他 solo' },
+        { label: '日系摇滚', style: '日系摇滚（J-Rock）', bpm: 152, inst: '高速十六分音符吉他闷音与贝斯切分，鼓组密集推进', lead: '清亮过载吉他主音飞速跑动' },
+        { label: '后摇氛围', style: '后摇氛围摇滚', bpm: 96, inst: '大混响电吉他音墙缓慢堆叠，鼓组从稀疏到爆发', lead: '绵长延音吉他旋律一层层铺开' },
+        { label: '国风摇滚', style: '国风摇滚', bpm: 122, inst: '古筝刮奏与竹笛点缀融合失真电吉他扫弦，中国鼓与架子鼓齐奏', lead: '戏韵笛声与摇滚吉他互相对答' },
+        { label: '不插电', style: '不插电木吉他摇滚', bpm: 100, inst: '原木吉他扫弦、手鼓与贝斯现场合奏，不带厚重失真', lead: '温暖干净的木吉他指弹旋律' }
+      ],
+      vox: {
+        rock: { m: '略带沙哑的青年男声，主歌压低克制、副歌高亢嘶吼全开', f: '清亮高亢的女声，主歌冷冽、副歌爆发力强，带一点摇滚颗粒感', n: '乐队齐唱感强的人声，粗粝直接有现场感染力' }
+      }
+    },
+    {
+      key: 'guofeng', label: '国风', re: /国风|古风|古筝|中国风|汉服|戏腔|民乐|山水|仙侠/i, simpleRe: /国风|古风|古筝|中国风|戏腔|民乐/i,
+      subs: [
+        { label: '江南烟雨', style: '江南烟雨国风流行', bpm: 92, inst: '古筝泛音与竹笛前奏铺底，琵琶轮指点缀，弦乐轻托', lead: '清亮竹笛主旋律与流水般的古筝声交织' },
+        { label: '江湖侠气', style: '江湖侠气国风摇滚', bpm: 120, inst: '中国大鼓与琵琶扫弦开场，电吉他失真与笛声并进', lead: '苍凉竹笛与电吉他合奏江湖号角' },
+        { label: '戏腔国风', style: '戏腔国风歌曲', bpm: 88, inst: '二胡与古筝铺底，京剧锣鼓点轻敲，弦乐层层推进', lead: '二胡揉弦演奏婉转戏韵旋律' },
+        { label: '盛唐气象', style: '大气盛唐国风', bpm: 104, inst: '编钟与管乐齐鸣，古筝快速刮奏，弦乐群恢弘铺底', lead: '高亢唢呐与弦乐齐奏盛世画卷' },
+        { label: '竹林禅意', style: '禅意古风纯器乐', bpm: 76, inst: '古琴泛音与箫声悠远呼应，颂钵与雨点环境音铺底', lead: '古琴散音与洞箫低吟的留白旋律' },
+        { label: '边塞苍凉', style: '边塞史诗国风', bpm: 108, inst: '马头琴长调与战鼓低频推进，琵琶扫弦肃杀有力', lead: '苍凉马头琴与埙声在弦乐中穿行' },
+        { label: '国风电子', style: '国风电子融合（Guofeng EDM）', bpm: 126, inst: '四四拍电子底鼓与中国鼓叠加，合成器琶音融合古筝采样', lead: '带电音效果的竹笛与古筝 cut 旋律' },
+        { label: '敦煌飞天', style: '敦煌异域国风', bpm: 112, inst: '琵琶反弹拨弦节奏与手鼓达布卡律动，神秘打击乐铺底', lead: '高把位二胡与琵琶快板的异域旋律' }
+      ],
+      vox: { rock: { m: '温润戏腔男声，咬字带古风韵白', f: '空灵清越的女声，尾音带一点婉转戏腔', n: '醇厚戏腔念白穿插' } }
+    },
+    {
+      key: 'electronic', label: '电子', re: /电子|电音|edm|synth|赛博|cyber|house|techno|dubstep|电音|合成器/i, simpleRe: /电子|电音|synth|赛博|house|合成器/i,
+      subs: [
+        { label: '赛博 Synth', style: 'Synthwave 赛博电子', bpm: 112, inst: '复古模拟合成器铺底，琶音器脉冲循环，门限混响鼓机', lead: '霓虹感十足的模拟合成器主音' },
+        { label: 'House 律动', style: 'Deep House 深邃电子', bpm: 124, inst: '四四拍底鼓与弹性贝斯线，滤波器缓慢开合的 chord 采样', lead: '切分节奏的合成器和弦 stabs' },
+        { label: '像素 Chiptune', style: '8-bit Chiptune 芯片电子', bpm: 140, inst: '方波与三角波芯片音色，高速琶音与红白机鼓点', lead: '跳跃的 8-bit 方波旋律' },
+        { label: '未来低音', style: 'Future Bass 未来电子', bpm: 150, inst: '侧链压缩的肥美和弦，明亮的 supersaw 锯齿波与 trap 鼓组', lead: '音高滑动的彩色和弦 lead' },
+        { label: '旋律电音', style: 'Melodic House 旋律电音', bpm: 122, inst: '深邃 pluck 琶音循环与饱满底鼓贝斯，空间感混响铺底', lead: '空灵反复吟唱的 pluck 旋律动机' },
+        { label: '蒸汽波', style: 'Vaporwave 蒸汽波电子', bpm: 88, inst: '降速处理的 80 年代放克采样，磁带闪避与朦胧合成器 pad', lead: '怀旧延迟的萨克斯采样切片' }
+      ],
+      vox: { rock: { m: '带声码器/Auto-Tune 质感的未来感人声，空灵飘忽', f: '甜酷电音女声切片，带电子处理颗粒感', n: '空灵缥缈的合成器处理人声切片' } }
+    },
+    {
+      key: 'hiphop', label: '说唱', re: /说唱|嘻哈|hip|rap|trap|boombap|饶舌/i, simpleRe: /说唱|嘻哈|hip|rap|trap/i,
+      subs: [
+        { label: 'Boombap 老街', style: '90s Boombap 说唱', bpm: 94, inst: '黑胶底噪爵士采样与硬朗碎拍鼓机，贝斯厚重', lead: '爵士钢琴 loop 与黑胶 scratch 音效' },
+        { label: '旋律说唱', style: '旋律说唱（Melodic Rap）', bpm: 108, inst: '梦幻电钢琴和弦与 808 低音滑音，hi-hat 三连音滚动', lead: '氛围感电钢琴琶音与 808 低频共振' },
+        { label: '硬核炸场', style: '硬核说唱（Hardcore Hip-Hop）', bpm: 136, inst: '重型失真鼓组与压迫感合成器 bass，警笛采样', lead: '尖锐合成器脉冲制造紧张感' }
+      ],
+      vox: { rock: { m: '低沉有磁性的男声，flow 密集多变、押韵干脆', f: '酷飒利落的女声，吐字清晰、flow 节奏感强', n: '自信有力的说唱嗓音，重音干净利落' } }
+    },
+    {
+      key: 'jazz', label: '爵士', re: /爵士|jazz|蓝调|布鲁斯|萨克斯|swing/i, simpleRe: /爵士|jazz|蓝调|萨克斯/i,
+      subs: [
+        { label: '蓝调咖啡馆', style: '慵懒蓝调爵士', bpm: 84, inst: 'walking bass 低音提琴行走、钢琴七和弦 comping 与轻刷镲片', lead: '沙哑温暖的次中音萨克斯即兴独奏' },
+        { label: '摇摆 Swing', style: '摇摆爵士（Swing）', bpm: 132, inst: '大乐队铜管齐奏切分，钢琴跳跃和弦与摇摆鼓点', lead: '明亮小号与长号铜管呼应' }
+      ],
+      vox: { rock: { m: '慵懒醇厚的爵士烟嗓，像贴着耳边的低语', f: '丝绒质感的爵士女声，即兴转音慵懒迷人', n: '松弛随性的爵士即兴哼唱' } }
+    },
+    {
+      key: 'folk', label: '民谣', re: /民谣|木吉他|指弹|folk/i, simpleRe: /民谣|木吉他|folk/i,
+      subs: [
+        { label: '城市民谣', style: '城市叙事民谣', bpm: 96, inst: '木吉他指弹分解和弦，口琴间奏，大提琴长音垫底', lead: '悠远口琴与木吉他分解和弦' },
+        { label: '公路民谣', style: '公路旅行民谣', bpm: 112, inst: '木吉他轻扫弦与班卓琴跳跃音色，手鼓轻快伴奏', lead: '班卓琴清脆的旋律线条' }
+      ],
+      vox: { rock: { m: '朴素干净的民谣男声，像讲故事一样自然', f: '清澈素净的民谣女声，气声轻柔贴近麦克风', n: '真诚质朴的原声嗓音' } }
+    },
+    {
+      key: 'rnb', label: 'R&B', re: /r&b|rnb|节奏布鲁斯|灵魂乐|soul/i, simpleRe: /r&b|rnb|布鲁斯/i,
+      subs: [
+        { label: '微醺 R&B', style: '微醺律动 R&B', bpm: 98, inst: '丝滑电钢琴 Rhodes 和弦，弹性贝斯与闷音吉他切分，鼓机轻律动', lead: '慵懒 Rhodes 电钢琴与合成器 pad 铺底' },
+        { label: '复古灵魂', style: '复古灵魂乐（Soul）', bpm: 90, inst: '复古铜管点缀、 Hammond 风琴与灵魂乐鼓组', lead: '铜管 group 短促有力的呼应' }
+      ],
+      vox: { rock: { m: '丝滑慵懒的男声 R&B 唱腔，真假音转换细腻', f: '甜润丝滑的女声，气声转音丰富、微醺感十足', n: '丝滑细腻的灵魂乐唱腔' } }
+    },
+    {
+      key: 'lofi', label: 'Lo-fi', re: /lo-?fi|低保真|助眠|学习|放松|晚风/i, simpleRe: /lo-?fi|低保真|助眠/i,
+      subs: [
+        { label: '雨夜 Lo-fi', style: '雨夜 Lo-fi Hip-Hop', bpm: 78, inst: '带黑胶噪点的电钢琴和弦，慵懒 loose 鼓点与雨声环境采样', lead: '柔和 Rhodes 电钢琴重复动机' },
+        { label: '复古磁带', style: '蒸汽波复古 Lo-fi', bpm: 84, inst: '降速处理的复古合成器采样，磁带颤音质感与柔和底鼓', lead: '朦胧失真的复古合成器长音' }
+      ],
+      vox: { rock: { m: '慵懒气声男声哼唱，像半梦半醒的自言自语', f: '轻柔气声女声哼唱，像睡前耳边低语', n: '朦胧遥远的环境人声哼唱' } }
+    },
+    {
+      key: 'pop', label: '流行', re: /流行|pop|情歌|抒情|kpop|cpop/i, simpleRe: /流行|情歌|pop/i,
+      subs: [
+        { label: '华语抒情流行', style: '华语抒情流行', bpm: 94, inst: '钢琴与弦乐前奏铺底，副歌鼓组与电吉他长音推起情绪', lead: '清亮弦乐群与钢琴主旋律呼应' },
+        { label: '轻快节奏流行', style: '轻快都市流行', bpm: 118, inst: '清脆木吉他扫弦与贝斯律动，明亮合成器点缀', lead: '跳跃的合成器 pluck 音色' }
+      ],
+      vox: { rock: { m: '温暖有故事感的男声，中音区叙事、副歌高亢', f: '清亮有穿透力的女声，情感细腻层层递进', n: '清澈有感染力的流行人声' } }
+    },
+    {
+      key: 'light', label: '轻音乐', re: /纯钢琴|钢琴独奏|轻音乐|纯音乐|古典|大提琴|小提琴/i, simpleRe: /纯钢琴|钢琴独奏|轻音乐|纯音乐/i,
+      subs: [
+        { label: '窗边钢琴', style: '极简治愈钢琴独奏', bpm: 72, inst: '温暖原声钢琴独奏，踏板延音干净，房间自然混响', lead: '清澈的钢琴高音区旋律像雨滴落下' },
+        { label: '弦乐夜曲', style: '温柔弦乐夜曲', bpm: 80, inst: '弦乐四重奏与大提琴低音长弓铺底，钢琴轻轻点缀', lead: '深情的大提琴独奏与高音小提琴对话' }
+      ],
+      vox: { rock: { m: '无歌词的轻柔哼唱（vocalise）', f: '空灵无歌词女声哼唱', n: '无歌词空灵哼唱' } }
+    }
+  ];
+  const DEFAULT_PROMPT_CHIPS = [
+    { label: '赛博雨夜', text: '赛博朋克雨夜，112 BPM，合成器前奏铺底，带一点孤独感，45–60 秒' },
+    { label: '午夜环线', text: '午夜城市环线，128 BPM，Deep House 律动，副歌明亮，像一场没有终点的夜行' },
+    { label: '像素心跳', text: '复古像素游戏，140 BPM，8-bit 主旋律，高能电子鼓，纯音乐' },
+    { label: '下班以后', text: '下班后的晚风，96 BPM，lo-fi 鼓点，松弛的合成器铺底，45 秒' },
+    { label: '摇滚现场', text: '热血摇滚现场，132 BPM，失真电吉他扫弦与贝斯鼓组推进，充满不服输的力量感' },
+    { label: '国风山水', text: '江南国风流行，94 BPM，古筝与竹笛铺底，琵琶点缀，温柔诗意的水墨画意境' },
+    { label: '慵懒爵士', text: '深夜爵士咖啡馆，84 BPM，低音提琴 walking bass、钢琴和弦与柔和萨克斯独奏' },
+    { label: '说唱态度', text: 'Boombap 说唱，95 BPM，黑胶爵士采样与沉重鼓点，flow 干脆有力' }
+  ];
+
+  const promptState = {
+    offset: 0,
+    aiChips: null,
+    loading: false,
+    data: null,
+    tab: 0,
+    sourceText: '',
+    appliedBackup: null,
+    appliedValue: null,
+    timer: null
+  };
+
+  function extractPromptModifiers(text) {
+    const t = String(text || '').toLowerCase();
+    const m = [];
+    const add = (k, re, label) => { if (re.test(t)) m.push({ k, label }); };
+    add('female', /女声|女嗓|女生唱|女歌手|女声版/, '女声');
+    add('male', /男声|男嗓|男生唱|男歌手/, '男声');
+    add('smoky', /烟嗓|沙哑/, '烟嗓');
+    add('opera', /戏腔|戏曲|京剧/, '戏腔');
+    add('ballad', /抒情|情歌|慢歌|温柔|悲伤|伤感|失恋/, '抒情');
+    add('rain', /雨|潮湿/, '雨夜');
+    add('night', /深夜|凌晨|午夜|失眠/, '深夜');
+    add('hype', /热血|燃|炸|亢奋|战斗/, '热血');
+    add('heal', /治愈|放松|助眠|安静|温柔/, '治愈');
+    add('retro', /复古|怀旧|港风|80年代/, '复古');
+    add('romance', /浪漫|恋爱|甜|心动/, '浪漫');
+    return m;
+  }
+  function extractBpmText(text) {
+    const m = String(text || '').match(/(\d{2,3})\s*(?:bpm|拍)/i);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (n >= 60 && n <= 200) return n;
+    }
+    return null;
+  }
+  function analyzePromptIntent(text) {
+    const clean = cleanMatchText(text);
+    const lower = clean.toLowerCase();
+    const fams = [];
+    for (const f of PROMPT_KB) {
+      const idx = lower.search(f.simpleRe);
+      const weight = f.key === 'pop' ? 1 : 2; // 具体曲风优先于泛称「流行/歌曲」
+      if (idx >= 0) fams.push({ fam: f, idx, weight });
+    }
+    fams.sort((a, b) => (b.weight - a.weight) || (a.idx - b.idx));
+    const mods = extractPromptModifiers(clean);
+    const modKeys = mods.map(m => m.k);
+    const bpmOverride = extractBpmText(clean);
+    return { fams: fams.map(x => x.fam), primary: fams.length ? fams[0].fam : null, mods, modKeys, bpmOverride, raw: String(text || '').trim() };
+  }
+  function vocalLineFor(fam, intent, kind, voiceMode) {
+    const hasVocal = voiceMode === 'vocal' || intent.modKeys.some(k => ['female', 'male', 'smoky', 'opera'].includes(k));
+    const famVox = fam.vox.rock || { m: '温暖有磁性的男声', f: '清亮细腻的女声', n: '自然耐听的人声' };
+    const v = famVox;
+    let base;
+    if (!hasVocal) {
+      base = '纯器乐编排：' + kind.lead + ' 担任主旋律担当，不带人声演唱';
+    } else {
+      const gender = intent.modKeys.includes('female') ? v.f : (intent.modKeys.includes('male') ? v.m : (kind.genderVox || v.m));
+      if (intent.modKeys.includes('smoky')) base = '沙哑烟嗓' + (intent.modKeys.includes('female') ? '女声' : '男声') + '，粗粝有颗粒感、情绪爆发力强';
+      else if (intent.modKeys.includes('opera')) base = '融合戏曲腔调的人声，真假声转换婉转、戏韵十足';
+      else base = gender;
+      if (kind.voxSuffix) base += '，' + kind.voxSuffix;
+    }
+    return base;
+  }
+  function sceneAndMoodPhrase(intent, fallbackScene) {
+    const parts = [];
+    const k = intent.modKeys;
+    if (k.includes('rain')) parts.push('潮湿雨夜的氛围');
+    if (k.includes('night')) parts.push('深夜城市灯光未熄的画面');
+    if (k.includes('retro')) parts.push('复古怀旧的胶片质感');
+    if (k.includes('romance')) parts.push('怦然心动的浪漫情愫');
+    if (k.includes('hype')) parts.push('热血高燃、层层推向高潮');
+    if (k.includes('ballad')) parts.push('克制到爆发再归于平静的遗憾情绪');
+    if (k.includes('heal')) parts.push('温柔治愈、让人慢下来的松弛感');
+    return parts.length ? parts.join('，') : fallbackScene;
+  }
+
+  function buildSmartChips(text, offset) {
+    const input = String(text || '').trim();
+    if (!input) {
+      const pool = DEFAULT_PROMPT_CHIPS;
+      const start = (offset * 4) % pool.length;
+      const out = [];
+      for (let i = 0; i < 4; i++) out.push(pool[(start + i) % pool.length]);
+      return { label: '灵感推荐 · 点击填入', chips: out, ai: false };
+    }
+    if (promptState.aiChips && promptState.aiChipsSource === input && offset === 0) {
+      return { label: 'AI 定制灵感 · 点击填入', chips: promptState.aiChips.slice(0, 4), ai: true };
+    }
+    const intent = analyzePromptIntent(input);
+    const pool = [];
+    const seen = new Set();
+    const pushChip = (label, textVal) => {
+      const l = label.slice(0, 8);
+      if (!seen.has(l) && textVal) { seen.add(l); pool.push({ label: l, text: textVal }); }
+    };
+
+    const primary = intent.primary || PROMPT_KB.find(f => f.key === 'pop');
+    const k = intent.modKeys;
+    const vMode = state.voice;
+
+    // 修饰词特化优先（例如「抒情摇滚」「雨夜摇滚」「女声摇滚」）
+    if (primary.key === 'rock' && (k.includes('ballad') || k.includes('rain'))) {
+      const balladSubs = [
+        { label: '抒情摇滚', style: '抒情摇滚', bpm: 86, inst: '钢琴与木吉他分解前奏铺底，副歌加入鼓组和电吉他失真长音推高', lead: '弦乐群托起电吉他独奏长音' },
+        { label: '雨夜摇滚', style: '雨夜氛围摇滚慢歌', bpm: 80, inst: '带雨声采样的木吉他前奏，贝斯缓慢行走，副歌鼓组有力推进', lead: '大混响电吉他尾奏像雨点砸落' },
+        { label: '钢琴摇滚', style: '钢琴主导抒情摇滚', bpm: 92, inst: '力量感钢琴柱式和弦与弦乐群铺底，副歌鼓组与电吉他全开', lead: '钢琴高音与电吉他双旋律齐奏' },
+        { label: '不插电摇滚', style: '不插电摇滚慢版', bpm: 96, inst: '纯木吉他指弹与人声近距离收录，口琴间奏点缀', lead: '干净温暖的原声木吉他分解和弦' },
+        { label: '弦乐摇滚', style: '弦乐史诗摇滚', bpm: 102, inst: '大提琴与弦乐群层层铺垫，电吉他过载音墙在后半段进入', lead: '小提琴与电吉他交替拉升的旋律' }
+      ];
+      for (const s of balladSubs) {
+        const t = `${s.style}，${intent.bpmOverride || s.bpm} BPM，${s.inst}，${vocalLineFor(primary, intent, s, vMode)}，${sceneAndMoodPhrase(intent, '写雨夜分别后舍不得说出口的遗憾与释怀')}`;
+        const lbl = (k.includes('female') && !s.label.includes('女声')) ? '女声' + s.label.slice(0, 4) : s.label;
+        pushChip(lbl, t);
+      }
+    }
+
+    // 主曲风子方向 + 修饰组合
+    for (const s of primary.subs) {
+      let styleName = s.style;
+      let bpm = intent.bpmOverride || s.bpm;
+      let inst = s.inst;
+      if (k.includes('hype') && bpm < 120) bpm += 14;
+      if (k.includes('heal') && bpm > 100) bpm -= 14;
+      const scene = sceneAndMoodPhrase(intent, {
+        rock: '写平凡人不肯认输、迎着逆光的自由劲儿',
+        guofeng: '写水墨山水间的一场久别重逢',
+        electronic: '写午夜霓虹下穿梭未来城市的孤独与自由',
+        hiphop: '唱普通人一路打拼的真实态度与街头烟火',
+        jazz: '像周五深夜小酒馆里微醺的一场慢舞',
+        folk: '写远方站台、旧书信和回不去的故乡小镇',
+        rnb: '写暧昧拉扯时欲言又止的心动',
+        lofi: '像周末午后蜷在沙发里发呆的慵懒时光',
+        pop: '写城市日常里闪闪发光的瞬间',
+        light: '像月光落在湖面上的安静画面'
+      }[primary.key] || '写此刻最真实的情绪与画面');
+      const txt = `${styleName}，${bpm} BPM，${inst}，${vocalLineFor(primary, intent, s, vMode)}，${scene}`;
+      pushChip(s.label, txt);
+    }
+
+    // 第二曲风家族交叉（如「国风摇滚」「电子摇滚」）
+    const secondary = intent.fams.find(f => f.key !== primary.key);
+    if (secondary) {
+      const cross = secondary.subs[0];
+      pushChip(primary.label.slice(0, 2) + '×' + secondary.label.slice(0, 2), `${primary.subs[0].style}融合${secondary.label}元素，${intent.bpmOverride || primary.subs[0].bpm} BPM，${primary.subs[0].inst}，融入${cross.inst.split('，')[0]}，${vocalLineFor(primary, intent, primary.subs[0], vMode)}，跨界碰撞的新鲜听感`);
+    }
+
+    // 修饰词补充衍生方向（填满池子供换一批）
+    const modLabels = { female: '女声版', male: '男声版', smoky: '烟嗓版', opera: '戏腔版', rain: '雨夜版', night: '深夜版', retro: '复古版', hype: '高燃版', heal: '治愈版', ballad: '抒情版', romance: '浪漫版' };
+    for (const mk of intent.modKeys) {
+      const extra = modLabels[mk];
+      const s = primary.subs[1 % primary.subs.length];
+      if (extra) {
+        pushChip(extra + primary.label.slice(0, 2), `${primary.subs[0].style}，${intent.bpmOverride || s.bpm} BPM，${s.inst}，${vocalLineFor(primary, intent, { ...s, label: extra }, vMode)}，突出${extra.replace('版', '')}特色，情绪细腻耐听`);
+      }
+    }
+
+    // 如果池子不够 8 条，用主曲风自身的编曲/人声变体扩充，绝不串到别的曲风
+    const variantExtras = [
+      { tag: 'live', label: primary.label + '现场', desc: '带现场欢呼采样与更宽的鼓组空间，像音乐节主舞台大合唱' },
+      { tag: 'slow', label: '慢版' + primary.label.slice(0, 2), desc: '节奏放慢、留白更多的深夜版本' },
+      { tag: 'dual', label: primary.subs[1] ? primary.subs[1].label : primary.label + '双声', desc: '主副歌音色对比更鲜明的编曲层次' }
+    ];
+    for (const ve of variantExtras) {
+      if (pool.length >= 8) break;
+      const s = primary.subs[(pool.length + 1) % primary.subs.length];
+      const bpmVal = intent.bpmOverride || (ve.tag === 'slow' ? Math.max(68, s.bpm - 16) : s.bpm);
+      pushChip(ve.label, `${s.style}，${bpmVal} BPM，${s.inst}，${vocalLineFor(primary, intent, s, vMode)}，${ve.desc}`);
+    }
+
+    const total = pool.length;
+    const start = offset * 4;
+    const out = [];
+    for (let i = 0; i < Math.min(4, total); i++) out.push(pool[(start + i) % total]);
+    const tagsLabel = intent.fams.slice(0, 2).map(f => f.label).join(' × ') || '智能';
+    const modText = intent.mods.length ? ' · ' + intent.mods.slice(0, 2).map(m => m.label).join('') : '';
+    return { label: `相关灵感 · ${tagsLabel}${modText}`, chips: out, ai: false };
+  }
+
+  function renderPromptChips() {
+    const box = $('#example-chips');
+    if (!box) return;
+    const inputEl = $('#prompt-input');
+    const text = inputEl ? inputEl.value : '';
+    if (promptState.lastChipsInput !== text) {
+      promptState.offset = 0;
+      promptState.lastChipsInput = text;
+    }
+    const res = buildSmartChips(text, promptState.offset);
+    $('#example-chips-label').textContent = res.label;
+    box.innerHTML = res.chips.map(c =>
+      `<button type="button" class="${res.ai ? 'ai-chip' : ''}" data-prompt="${escapeHtml(c.text)}" title="${escapeHtml(c.text)}">${escapeHtml(c.label)}</button>`
+    ).join('');
+  }
+
+  /* ---- AI 补全灵感（方案 A：3 版本预览，确认后才替换） ---- */
+  function buildPromptExpansion(sourceText) {
+    const text = String(sourceText || '').trim();
+    const intent = analyzePromptIntent(text);
+    const vMode = state.voice;
+    const voiceSettingNote = vMode === 'vocal' ? '带人声' : '纯音乐';
+    const bp = intent.bpmOverride;
+    const k = intent.modKeys;
+    const tabs = [];
+
+    const mkVocal = (styleDesc) => {
+      const hasVocal = vMode === 'vocal' || k.some(x => ['female', 'male', 'smoky', 'opera'].includes(x));
+      if (!hasVocal) return styleDesc.replace('__VOICE__', '');
+      let v = '';
+      if (k.includes('smoky')) v = k.includes('female') ? '沙哑烟嗓女声粗粝嘶吼、主歌收敛副歌炸裂' : '沙哑烟嗓男声粗粝低吼、主歌低语副歌爆发';
+      else if (k.includes('opera')) v = '戏腔咬字婉转高亢，与伴奏一唱一和';
+      else if (k.includes('female')) v = styleDesc.f;
+      else if (k.includes('male')) v = styleDesc.m;
+      else v = styleDesc.defaultV;
+      return styleDesc.base.replace('__VOICE__', v);
+    };
+
+    const primary = intent.primary;
+    const hasVocalPrompt = vMode === 'vocal' || k.some(x => ['female', 'male', 'smoky', 'opera'].includes(x));
+    if (primary && primary.key === 'rock') {
+      const b0 = bp || 126, b1 = bp || 88, b2 = bp || 118;
+      const scene0 = k.includes('rain') ? '雨夜里霓虹被车灯打碎' : '下班后冲破城市夜色';
+      const rockVoice0 = !hasVocalPrompt
+        ? '电吉他 lead 旋律主歌低沉压抑、副歌高亢嘶吼式独奏拉开对比'
+        : (k.includes('smoky') ? '沙哑烟嗓主歌低吼、副歌炸裂嘶吼' : (k.includes('female') ? '女声主歌冷冽压低、副歌爆发力十足地嘶吼拉长音' : (k.includes('male') ? '男声主歌低沉压抑、副歌高亢嘶吼全开' : '男声主歌低沉克制、副歌全开嘶吼形成强烈反差')));
+      const rockHypeTab = {
+        label: k.includes('ballad') ? '热血反差' : '热血燃系', recommended: !k.includes('ballad'), bpm: b0,
+        badges: ['流行摇滚', b0 + ' BPM', hasVocalPrompt ? '高燃人声' : '纯器乐吉他 lead', '副歌爆发'],
+        text: `热血流行摇滚，${b0} BPM，失真电吉他强力扫弦与紧实贝斯鼓组推进，${rockVoice0}，写${scene0}、不认输的那股劲，桥段短暂停顿后全乐器齐奏冲上最高点`,
+        tags: ['摇滚', '热血']
+      };
+      const rockVoice1 = !hasVocalPrompt
+        ? '主旋律由温暖过载电吉他代替人声吟唱、像把遗憾慢慢说开'
+        : (k.includes('female') ? '沙哑深情的女声' : (k.includes('male') ? '低沉沙哑的男声' : '沙哑深情的嗓音')) + '从低语唱到呐喊';
+      const rockBalladTab = {
+        label: '抒情摇滚', recommended: k.includes('ballad'), bpm: b1,
+        badges: ['抒情摇滚', b1 + ' BPM', hasVocalPrompt ? '叙事人声' : '钢琴吉他', '遗憾到释怀'],
+        text: `抒情摇滚，${b1} BPM，钢琴与木吉他分解前奏铺底，第二段鼓组和弦乐渐入，副歌电吉他长音 solo 推上高潮，${rockVoice1}，写雨夜分别后舍不得说出口的遗憾与最后释然`,
+        tags: ['摇滚', '遗憾']
+      };
+      const rockBritTab = {
+        label: '英伦独立', recommended: false, bpm: b2,
+        badges: ['英伦摇滚', b2 + ' BPM', '清音吉他', '松弛复古'],
+        text: hasVocalPrompt
+          ? `英伦独立摇滚，${b2} BPM，清音电吉他分解和弦与弹性贝斯律动，鼓点干净利落带一点复古混响，${k.includes('female') ? '慵懒中带点冷感的青年女声' : '慵懒松弛的青年男声'}，写傍晚沿海公路兜风、微风与旧唱片店的画面`
+          : `英伦独立摇滚，${b2} BPM，清音电吉他分解和弦与弹性贝斯律动，鼓点干净利落带一点复古混响，明亮的 Rickenbacker 吉他旋律线轻快跳跃，写傍晚沿海公路兜风、微风与旧唱片店的松弛画面`,
+        tags: ['摇滚', '复古']
+      };
+      if (k.includes('ballad')) tabs.push(rockBalladTab, rockHypeTab, rockBritTab);
+      else tabs.push(rockHypeTab, rockBalladTab, rockBritTab);
+    } else if (primary) {
+      const s0 = primary.subs[0], s1 = primary.subs[Math.min(2, primary.subs.length - 1)] || primary.subs[0], s2 = primary.subs[1 % primary.subs.length];
+      const customIntent = { ...intent, modKeys: k.includes('ballad') ? k : [...k, 'ballad'] };
+      const b0 = bp || s0.bpm, b1 = bp || Math.max(68, s1.bpm - 10), b2 = bp || s2.bpm;
+      const mkText = (s, b, moodTxt, leadOverride) => {
+        const hasVocal = vMode === 'vocal' || k.some(x => ['female', 'male', 'smoky', 'opera'].includes(x));
+        const vLine = hasVocal ? vocalLineFor(primary, intent, { ...s, voxSuffix: moodTxt.split('，')[0] }, 'vocal') : ('纯器乐编排：' + (leadOverride || s.lead) + '，不带人声演唱');
+        return `${s.style}，${b} BPM，${s.inst}，${vLine}，${moodTxt}`;
+      };
+      tabs.push(
+        { label: s0.label + '主打', recommended: true, bpm: b0, badges: [primary.label, b0 + ' BPM', vMode === 'vocal' ? '带人声' : '纯器乐', '招牌听感'], text: mkText(s0, b0, sceneAndMoodPhrase(intent, '突出这一曲风最抓耳的律动与记忆点')), tags: [primary.label] },
+        { label: '温柔抒情向', recommended: false, bpm: b1, badges: [primary.label + '抒情', b1 + ' BPM', '细腻编曲', '慢速耐听'], text: mkText(s1, b1, '整体情绪收敛温柔、娓娓道来的故事感，间奏再慢慢推起层次'), tags: [primary.label, '治愈'] },
+        { label: '跨界融合向', recommended: false, bpm: b2, badges: [primary.label + '跨界', b2 + ' BPM', '新鲜编曲', '氛围感'], text: mkText(s2, b2, '融入一点意想不到的音色碰撞，副歌和声色彩更明亮开阔'), tags: [primary.label] }
+      );
+      void customIntent;
+    } else {
+      // 未命中具体曲风（例如场景词「雨夜」「跑步」）：按场景智能匹配节奏与配器
+      const sceneKw = text.slice(0, 12).replace(/[，,。.\s]/g, '');
+      const b0 = bp || 118, b1 = bp || 86, b2 = bp || 128;
+      const makeScene = (style, b, inst, mood) => {
+        const hasVocal = vMode === 'vocal' || k.some(x => ['female', 'male', 'smoky', 'opera'].includes(x));
+        const vLine = hasVocal ? (k.includes('female') ? '清透细腻的女声娓娓道来' : '温暖有故事感的男声，真假声转换自然') : '纯器乐旋律担当清晰，编曲层次分明、不带人声';
+        return `${style}，${b} BPM，${inst}，${vLine}，围绕「${sceneKw}」展开，${mood}`;
+      };
+      tabs.push(
+        { label: '氛围流行主打', recommended: true, bpm: b0, badges: ['氛围流行', b0 + ' BPM', vMode === 'vocal' ? '带人声' : '纯器乐', '画面感'], text: makeScene('画面感氛围流行', b0, '钢琴与电钢琴铺底，贝斯律动轻盈，鼓点干净带混响', '情绪从铺垫到温暖释放'), tags: ['流行'] },
+        { label: '轻电子律动', recommended: false, bpm: b2, badges: ['轻电子', b2 + ' BPM', '合成器律动', '轻快'], text: makeScene('轻电子律动（Electronic Pop）', b2, '脉冲合成器琶音与弹性电子鼓组，贝斯简洁有力', '像夜色里车流穿梭一样有向前推进的律动感'), tags: ['电子'] },
+        { label: '安静抒情版', recommended: false, bpm: b1, badges: ['抒情慢歌', b1 + ' BPM', '原声乐器', '治愈'], text: makeScene('原声抒情慢歌', b1, '木吉他指弹与大提琴长弓铺底，钢琴高音点缀，空间感混响', '安静克制、越听越有回味的深夜质感'), tags: ['治愈'] }
+      );
+    }
+
+    // 生成 4 颗与当前输入强相关的 AI 定制胶囊
+    const aiChips = [];
+    const seenL = new Set();
+    const addC = (l, t) => { if (!seenL.has(l)) { seenL.add(l); aiChips.push({ label: l.slice(0, 8), text: t }); } };
+    tabs.forEach(t => addC(t.label.replace('主打', ''), t.text));
+    if (primary && primary.subs.length) {
+      const extraS = primary.subs[primary.subs.length - 1];
+      addC(extraS.label, `${extraS.style}，${bp || extraS.bpm} BPM，${extraS.inst}，${vocalLineFor(primary, intent, extraS, vMode)}，${sceneAndMoodPhrase(intent, '意想不到的编曲细节让人单曲循环')}`);
+    }
+    while (aiChips.length < 4) {
+      const s = primary ? primary.subs[(aiChips.length) % primary.subs.length] : null;
+      if (s) addC(s.label + '版', `${s.style}，${bp || s.bpm} BPM，${s.inst}，${vocalLineFor(primary, intent, s, vMode)}，更多乐器层次与和声色彩`);
+      else addC('换种情绪', `${text}，换一种截然不同的编曲情绪与速度，${bpmOverrideText(bp)}`);
+    }
+
+    return { tabs, aiChips, voiceSettingNote, sourceText: text };
+  }
+  function bpmOverrideText(bp) { return bp ? `速度约 ${bp} BPM` : '节奏鲜明耐听'; }
+
+  function requestAiPromptExpand() {
+    if (promptState.loading) return;
+    const input = $('#prompt-input');
+    const val = (input.value || '').trim();
+    if (val.length < 2) { showToast('先写两三个字，比如「摇滚」或「雨夜情歌」'); input.focus(); return; }
+    promptState.loading = true;
+    promptState.offset = 0;
+    promptState.aiChips = null;
+    syncPromptAiControls();
+    promptState.timer = setTimeout(() => {
+      promptState.loading = false;
+      promptState.timer = null;
+      const res = buildPromptExpansion(val);
+      promptState.data = res;
+      promptState.tab = 0;
+      promptState.sourceText = val;
+      promptState.aiChips = res.aiChips;
+      promptState.aiChipsSource = val;
+      $('#prompt-ai-preview').hidden = false;
+      renderPromptPreview();
+      renderPromptChips();
+      syncPromptAiControls();
+      setTimeout(() => {
+        const box = $('#prompt-ai-preview');
+        const sc = $('#app-body');
+        const nav = document.querySelector('.bottom-nav');
+        if (!box || !sc) return;
+        const r = box.getBoundingClientRect();
+        const safeBottom = (nav ? nav.getBoundingClientRect().top : window.innerHeight) - 10;
+        if (r.bottom > safeBottom) sc.scrollBy({ top: r.bottom - safeBottom, behavior: 'smooth' });
+      }, 60);
+    }, 480);
+  }
+
+  function renderPromptPreview() {
+    const box = $('#prompt-ai-preview');
+    const data = promptState.data;
+    if (!data) { box.hidden = true; box.innerHTML = ''; return; }
+    const tabs = data.tabs;
+    const idx = clamp(promptState.tab, 0, tabs.length - 1);
+    promptState.tab = idx;
+    const cur = tabs[idx];
+    box.hidden = false;
+    box.innerHTML = `
+      <div class="pa-preview-head">
+        <div class="pa-title">✦ AI 为你补全了 3 个方向<span>基于「${escapeHtml(promptState.sourceText.slice(0, 24))}」 · 先看预览，确认后再替换</span></div>
+        <button type="button" class="pa-close" data-pa-act="close" aria-label="关闭补全预览">✕</button>
+      </div>
+      <div class="pa-tabs" role="tablist" aria-label="扩写风格方向">
+        ${tabs.map((t, i) => `<button type="button" role="tab" aria-selected="${i === idx}" class="${i === idx ? 'active' : ''}" data-pa-tab="${i}">${escapeHtml(t.label)}${t.recommended ? '<i class="pa-rec">荐</i>' : ''}</button>`).join('')}
+      </div>
+      <div class="pa-body">
+        <div class="pa-badges">${(cur.badges || []).map(b => `<span>${escapeHtml(b)}</span>`).join('')}</div>
+        <p class="pa-text" id="pa-current-text">${escapeHtml(cur.text)}</p>
+        <p class="pa-foot">已按当前「${escapeHtml(data.voiceSettingNote)}」设置补齐 · Demo 本地模拟；正式版用文本模型，不占出歌次数</p>
+      </div>
+      <div class="pa-actions">
+        <button type="button" class="pa-apply-primary" data-pa-act="apply" data-el="prompt-ai-apply">采用这版到输入框</button>
+        ${state.createMode === 'ai' ? '<button type="button" class="pa-apply-ghost" data-pa-act="apply-lyrics" data-el="prompt-ai-apply-lyrics">采用并写歌词</button>' : ''}
+      </div>
+      <p class="pa-stale" id="prompt-ai-stale" ${$('#prompt-input').value.trim() === promptState.sourceText ? 'hidden' : ''}>输入框文字已被你修改；采用会覆盖为你的最新选择，也可以关闭预览后重新补全。</p>`;
+  }
+
+  function applyPromptPreview(withLyrics) {
+    const data = promptState.data;
+    if (!data) return;
+    const cur = data.tabs[promptState.tab] || data.tabs[0];
+    const input = $('#prompt-input');
+    const oldVal = input.value;
+    if (oldVal.trim() !== cur.text.trim()) {
+      promptState.appliedBackup = oldVal;
+      promptState.appliedValue = cur.text;
+    }
+    input.value = cur.text.slice(0, 500);
+    promptState.aiChips = null;
+    promptState.aiChipsSource = '';
+    promptState.offset = 0;
+    promptState.data = null;
+    $('#prompt-ai-preview').hidden = true;
+    $('#prompt-ai-preview').innerHTML = '';
+
+    if (withLyrics) {
+      state.voice = 'vocal';
+      syncVoiceButtons();
+      const existLines = splitLyricsInput($('#lyrics-input').value).length;
+      if (state.lyricMode === 'user' && existLines > 0) {
+        syncLyricsUI();
+        updateQuotaUI();
+        updatePromptCount();
+        showToast('已采用描述并切到「带人声」；你写的歌词已保留，可在歌词卡调整');
+      } else {
+        state.lyricMode = 'ai';
+        const lines = generateAiLyrics(input.value, 0);
+        setLyricsInputValue(lines.join('\n'));
+        syncLyricsUI();
+        updateQuotaUI();
+        updatePromptCount();
+        showToast(`已采用描述并备好 ${lines.length} 行歌词草稿，确认后再生成音乐`);
+      }
+      setTimeout(() => {
+        const card = $('#lyrics-card');
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 80);
+      return;
+    }
+
+    updatePromptCount();
+    $('#prompt-input').focus({ preventScroll: true });
+    showToast('已替换为这版描述（点右侧「↩ 恢复原文」可撤回）');
+  }
+
+  function undoPromptReplace() {
+    const input = $('#prompt-input');
+    if (promptState.appliedBackup === null) return;
+    if (input.value !== promptState.appliedValue) {
+      // 用户已经手动继续改过：不强行回退，仅提示
+      showToast('你已继续修改过输入框，未强行覆盖；可手动改回原句');
+      promptState.appliedBackup = null;
+      syncPromptAiControls();
+      return;
+    }
+    input.value = promptState.appliedBackup;
+    promptState.appliedBackup = null;
+    promptState.appliedValue = null;
+    updatePromptCount();
+    showToast('已恢复你原来的描述');
+  }
+
+  function syncPromptAiControls() {
+    const btn = $('#prompt-ai-fill-btn');
+    const input = $('#prompt-input');
+    if (!btn || !input) return;
+    const canRun = input.value.trim().length >= 2;
+    btn.disabled = promptState.loading || !canRun;
+    btn.classList.toggle('loading', promptState.loading);
+    btn.textContent = promptState.loading ? 'AI 正在补全…' : '✦ AI 补全灵感';
+    const undoBtn = $('#prompt-undo-btn');
+    const tip = $('#prompt-ai-tip');
+    const showUndo = promptState.appliedBackup !== null && input.value === promptState.appliedValue;
+    if (undoBtn) undoBtn.hidden = !showUndo;
+    if (tip) tip.hidden = showUndo;
+    const stale = $('#prompt-ai-stale');
+    if (stale && promptState.data) stale.hidden = input.value.trim() === promptState.sourceText;
+  }
+
+  /* ---- 广场快筛与放宽建议 ---- */
+  const QUICK_FILTER_ITEMS = [
+    { key: 'all', label: '全部' },
+    { key: 'rock', label: '摇滚', patch: { genre: 'rock' } },
+    { key: 'guofeng', label: '国风', patch: { genre: 'guofeng' } },
+    { key: 'electronic', label: '电子', patch: { genre: 'electronic' } },
+    { key: 'hiphop', label: '说唱', patch: { genre: 'hiphop' } },
+    { key: 'pop', label: '流行', patch: { genre: 'pop' } },
+    { key: 'heal', label: '治愈', patch: { mood: 'heal' } },
+    { key: 'hotblood', label: '热血', patch: { mood: 'hotblood' } },
+    { key: 'rain', label: '雨夜', patch: { mood: 'rain' } },
+    { key: 'inst', label: '纯音乐', patch: { vocals: 'instrumental' } }
+  ];
+  function isQuickItemActive(item, f) {
+    if (item.key === 'all') return f.genre === 'all' && f.mood === 'all' && f.vocals === 'all';
+    return Object.keys(item.patch).every(k => f[k] === item.patch[k]);
+  }
+  function renderQuickFilters(f) {
+    const row = $('#quick-filter-row');
+    if (!row) return;
+    row.innerHTML = QUICK_FILTER_ITEMS.map(item =>
+      `<button type="button" class="quick-chip ${isQuickItemActive(item, f) ? 'active' : ''}" data-quick="${item.key}" aria-pressed="${isQuickItemActive(item, f) ? 'true' : 'false'}" data-el="feed-quick-${item.key}">${item.label}</button>`
+    ).join('');
+  }
+  function activeFilterEntries(f) {
+    const out = [];
+    if (f.genre !== 'all') out.push({ key: 'genre', label: '曲风：' + optLabel(FILTER_GENRE_OPTS, f.genre), short: '曲风' });
+    if (f.vocals !== 'all') out.push({ key: 'vocals', label: '人声：' + optLabel(FILTER_VOCAL_OPTS, f.vocals), short: '人声' });
+    if (f.mood !== 'all') out.push({ key: 'mood', label: '心情：' + optLabel(FILTER_MOOD_OPTS, f.mood), short: '心情' });
+    if (f.play !== 'all') out.push({ key: 'play', label: '方式：' + optLabel(FILTER_PLAY_OPTS, f.play), short: '游玩方式' });
+    if (f.play !== 'pure') {
+      if (f.mode !== 'all') out.push({ key: 'mode', label: '模式：' + modeName(f.mode), short: '轨道模式' });
+      if (f.difficulty !== 'all') out.push({ key: 'difficulty', label: '难度：' + ({ low: '低 1–4', mid: '中 5–8', high: '高 9–12' }[f.difficulty] || f.difficulty), short: '难度' });
+    }
+    if (f.bpm !== 'all') out.push({ key: 'bpm', label: 'BPM：' + ({ low: '慢速 ≤105', mid: '中速 106–125', high: '高速 ≥126' }[f.bpm] || f.bpm), short: 'BPM' });
+    return out;
+  }
 
   const state = {
     tab: 'feed',
     tracks: SAMPLE_TRACKS.map(t => ({ ...t })),
     userTracks: ['t-rain', 't-neon', 't-old'],
     sort: 'hot',
-    filters: { mode: 'all', difficulty: 'all', bpm: 'all' },
-    pendingFilters: { mode: 'all', difficulty: 'all', bpm: 'all' },
+    filters: defaultFeedFilters(),
+    pendingFilters: defaultFeedFilters(),
     query: '',
     liked: new Set(),
     reported: new Set(),
@@ -1526,6 +2391,8 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     voice: 'instrumental',
     lyricMode: 'ai',
     lyricDraft: '',
+    lyricVariant: 0,
+    withGame: true,
     createTemplate: { mode: 'lane', lanes: 4, noteStyle: 'mixed', difficulty: 6 },
     quota: 3,
     importFile: null,
@@ -1556,12 +2423,21 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
 
   /* ---------- 广场渲染 ---------- */
   function getFilteredTracks(filters = state.filters, query = state.query) {
-    let list = state.tracks.filter(t => t.status !== 'hidden');
-    if (filters.mode !== 'all') list = list.filter(t => t.mode === filters.mode);
-    if (filters.difficulty !== 'all') list = list.filter(t => diffBucket(t.difficulty) === filters.difficulty);
-    if (filters.bpm !== 'all') list = list.filter(t => bpmBucket(t.bpm) === filters.bpm);
+    const f = { ...FEED_DEFAULT_FILTERS, ...(filters || {}) };
+    let list = state.tracks.filter(t => t.status === 'visible');
+    if (f.genre !== 'all') list = list.filter(t => getTrackGenres(t).includes(f.genre));
+    if (f.vocals === 'vocal') list = list.filter(t => !!t.hasVocals);
+    else if (f.vocals === 'instrumental') list = list.filter(t => !t.hasVocals);
+    if (f.mood !== 'all') list = list.filter(t => getTrackMoods(t).includes(f.mood));
+    if (f.play === 'playable') list = list.filter(t => t.gameEnabled !== false);
+    else if (f.play === 'pure') list = list.filter(t => t.gameEnabled === false);
+    if (f.play !== 'pure') {
+      if (f.mode !== 'all') list = list.filter(t => t.gameEnabled !== false && t.mode === f.mode);
+      if (f.difficulty !== 'all') list = list.filter(t => t.gameEnabled !== false && diffBucket(t.difficulty) === f.difficulty);
+    }
+    if (f.bpm !== 'all') list = list.filter(t => bpmBucket(t.bpm) === f.bpm);
     const q = String(query || '').trim().toLowerCase();
-    if (q) list = list.filter(t => [t.title, t.artist, ...(t.tags || [])].join(' ').toLowerCase().includes(q));
+    if (q) list = list.filter(t => [t.title, t.artist, t.prompt || '', ...(t.tags || [])].join(' ').toLowerCase().includes(q));
     list.sort((a, b) => state.sort === 'hot'
       ? (b.likes - a.likes) || (b.createdAt - a.createdAt)
       : (b.createdAt - a.createdAt));
@@ -1590,13 +2466,13 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
         <h3 data-action="detail" data-id="${idEsc}">${titleEsc}</h3>
         <p class="track-artist">@${escapeHtml(t.artist)} · ${formatDuration(t.durationMs)}</p>
         <div class="tag-row">
-          <span>BPM ${t.bpm}</span><span>难度 ${t.difficulty}</span><span>${modeText(t)}</span>
+          <span>BPM ${t.bpm}</span>${t.gameEnabled === false ? '<span>纯享音乐</span>' : `<span>难度 ${t.difficulty}</span><span>${modeText(t)}</span>`}
           ${t.tags && t.tags[0] ? `<span>#${escapeHtml(t.tags[0])}</span>` : ''}
         </div>
         <div class="track-foot">
-          <span class="plays">${ICON.playSmall} ${formatNum(t.plays)} 次游玩</span>
+          <span class="plays">${ICON.playSmall} ${formatNum(t.plays)} ${t.gameEnabled === false ? '次聆听' : '次游玩'}</span>
           <div class="card-actions">
-            <button class="mini-btn play-mini" data-action="play" data-id="${idEsc}" type="button">${ICON.play} 试玩</button>
+            <button class="mini-btn play-mini" data-action="play" data-id="${idEsc}" type="button">${ICON.play} ${t.gameEnabled === false ? '试听' : '试玩'}</button>
             <button class="mini-btn" data-action="remix" data-id="${idEsc}" type="button">${ICON.remix} 再创作</button>
             <button class="mini-btn icon-only" data-action="report" data-id="${idEsc}" type="button" ${reported ? 'disabled' : ''} aria-label="举报 ${titleEsc}" title="${reported ? '已举报' : '举报'}">${ICON.flag}</button>
           </div>
@@ -1612,14 +2488,16 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
       b.setAttribute('aria-selected', active ? 'true' : 'false');
     });
     const f = state.filters;
-    const hasFilter = f.mode !== 'all' || f.difficulty !== 'all' || f.bpm !== 'all';
-    $('#filter-dot').classList.toggle('show', hasFilter);
+    renderQuickFilters(f);
+    const entries = activeFilterEntries(f);
+    const dot = $('#filter-dot');
+    dot.classList.toggle('show', entries.length > 0);
+    dot.textContent = entries.length > 0 ? String(entries.length) : '';
+    $('#open-filter').setAttribute('aria-label', entries.length ? `筛选作品，已选 ${entries.length} 项` : '筛选作品');
 
-    const chips = [];
-    if (f.mode !== 'all') chips.push({ key: 'mode', label: `模式：${modeName(f.mode)}` });
-    if (f.difficulty !== 'all') chips.push({ key: 'difficulty', label: `难度：${{ low: '低 1–4', mid: '中 5–8', high: '高 9–12' }[f.difficulty]}` });
-    if (f.bpm !== 'all') chips.push({ key: 'bpm', label: `BPM：${{ low: '低 ≤105', mid: '中 106–125', high: '高 ≥126' }[f.bpm]}` });
-    $('#active-filters').innerHTML = chips.map(c => `<button class="filter-chip" data-clear="${c.key}" type="button">${c.label}<span>×</span></button>`).join('');
+    $('#active-filters').innerHTML = entries.map(c =>
+      `<button class="filter-chip" data-clear="${c.key}" type="button">${escapeHtml(c.label)}<span>×</span></button>`
+    ).join('');
 
     const list = getFilteredTracks();
     const shown = list.slice(0, state.visibleCount);
@@ -1629,6 +2507,8 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     const empty = list.length === 0;
     $('#feed-empty').hidden = !empty;
     $('#feed-list').hidden = empty;
+    const relaxWrap = $('#feed-relax-wrap');
+    const relaxChips = $('#feed-relax-chips');
     if (empty) {
       $('#feed-list').innerHTML = '';
       $('#load-more-wrap').hidden = true;
@@ -1636,13 +2516,33 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
       const p = $('#feed-empty p');
       if (q) {
         h.textContent = '搜不到这首夜曲';
-        p.textContent = `没有找到与「${q}」匹配的作品，换一个关键词或重置筛选试试。`;
+        p.textContent = `没有找到与「${q}」匹配的作品，可放宽条件或一键重置。`;
       } else {
-        h.textContent = '没有找到匹配的作品';
-        p.textContent = '换个筛选条件，或清空搜索关键词再试试。';
+        h.textContent = '这组条件暂时没有作品';
+        p.textContent = '这组条件暂时没有作品，不用全部重选：';
+      }
+      // 计算「只去掉某一项」后能出多少首，挑出解锁效果最好的 2 条建议
+      const suggestions = [];
+      entries.forEach(en => {
+        const relaxed = { ...f, [en.key]: 'all' };
+        const cnt = getFilteredTracks(relaxed, state.query).length;
+        if (cnt > 0) suggestions.push({ key: en.key, labelText: `去掉「${en.short}」`, cnt });
+      });
+      if (q) {
+        const cntNoQuery = getFilteredTracks(f, '').length;
+        if (cntNoQuery > 0) suggestions.push({ key: '__query__', labelText: `去掉搜索词`, cnt: cntNoQuery });
+      }
+      suggestions.sort((a, b) => b.cnt - a.cnt);
+      const top2 = suggestions.slice(0, 2);
+      if (relaxWrap && relaxChips) {
+        relaxWrap.hidden = top2.length === 0;
+        relaxChips.innerHTML = top2.map(s =>
+          `<button type="button" class="relax-chip" data-relax="${escapeHtml(s.key)}">${escapeHtml(s.labelText)} · ${s.cnt} 首</button>`
+        ).join('');
       }
       return;
     }
+    if (relaxWrap) relaxWrap.hidden = true;
     $('#feed-list').innerHTML = shown.map(trackCardHTML).join('');
     const remain = Math.max(0, list.length - state.visibleCount);
     $('#load-more-wrap').hidden = remain === 0;
@@ -1665,7 +2565,14 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
       openPlayer(track, { source: actionEl.closest('#me-list') ? 'me' : 'feed' });
     } else if (action === 'play') {
       if (track.status === 'hidden') return;
-      if (window.NeonGame) window.NeonGame.open(track);
+      track.previewed = true;
+      if (track.gameEnabled === false) {
+        openPlayer(track, { source: actionEl.closest('#me-list') ? 'me' : 'feed', autoplay: true });
+      } else if (window.NeonGame) {
+        window.NeonGame.open(track);
+      }
+    } else if (action === 'visibility') {
+      toggleTrackVisibility(track);
     } else if (action === 'remix') {
       startRemix(track);
     } else if (action === 'report') {
@@ -1674,27 +2581,47 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
   }
 
   /* ---------- 筛选弹层 ---------- */
+  const FILTER_GROUPS = ['genre', 'vocals', 'mood', 'play', 'mode', 'difficulty', 'bpm'];
   function syncFilterSheet() {
-    ['mode', 'difficulty', 'bpm'].forEach(group => {
-      $$(`#filter-${group} button`).forEach(b => b.classList.toggle('active', b.dataset.value === state.pendingFilters[group]));
+    const pf = { ...defaultFeedFilters(), ...state.pendingFilters };
+    state.pendingFilters = pf;
+    FILTER_GROUPS.forEach(group => {
+      const box = $(`#filter-${group}`);
+      if (!box) return;
+      $$('button[data-value]', box).forEach(b => {
+        const on = b.dataset.value === pf[group];
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
     });
-    const n = getFilteredTracks(state.pendingFilters, state.query).length;
-    $('#filter-apply').textContent = `查看 ${n} 首作品`;
+    const isPure = pf.play === 'pure';
+    const chartWrap = $('#filter-chart-params');
+    if (chartWrap) chartWrap.hidden = isPure;
+    const pureNote = $('#filter-pure-note');
+    if (pureNote) pureNote.hidden = !isPure;
+    const n = getFilteredTracks(pf, state.query).length;
+    const applyBtn = $('#filter-apply');
+    applyBtn.textContent = n > 0 ? `查看 ${n} 首作品` : '没有匹配作品';
+    applyBtn.disabled = n === 0;
+    const body = $('#filter-sheet-body');
+    if (body && isPure) {
+      // 无需滚动，保持当前滚动位置
+    }
   }
   function openFilterSheet() {
-    state.pendingFilters = { ...state.filters };
+    state.pendingFilters = { ...defaultFeedFilters(), ...state.filters };
     syncFilterSheet();
     $('#filter-layer').hidden = false;
   }
   function applyFilters() {
-    state.filters = { ...state.pendingFilters };
+    state.filters = { ...defaultFeedFilters(), ...state.pendingFilters };
     state.visibleCount = 6;
     $('#filter-layer').hidden = true;
     renderFeed();
   }
   function resetAllFilters() {
-    state.filters = { mode: 'all', difficulty: 'all', bpm: 'all' };
-    state.pendingFilters = { mode: 'all', difficulty: 'all', bpm: 'all' };
+    state.filters = defaultFeedFilters();
+    state.pendingFilters = defaultFeedFilters();
     state.query = '';
     $('#search-input').value = '';
     state.visibleCount = 6;
@@ -1740,70 +2667,96 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     if (text) {
       let first = text.split(/[，,。.\n；;!?！？]/)[0].trim();
       first = first.replace(/^(生成|来一首|做一首|一首)/, '').trim();
-      if (first.length > 14) first = first.slice(0, 14);
+      if (first.length > 16) first = first.slice(0, 16).replace(/[的了和与跟及或]+$/g, '');
       if (first) return first;
     }
     return mode === 'local' ? '午夜漫游' : '未命名霓虹';
   }
   function deriveTags(prompt, audioSource) {
     const p = String(prompt || '').toLowerCase();
+    const gVals = matchTagsFromMatchers(prompt, GENRE_MATCHERS);
+    const mVals = matchTagsFromMatchers(prompt, MOOD_MATCHERS);
+    const stdTags = gVals.slice(0, 2).map(v => optLabel(FILTER_GENRE_OPTS, v)).concat(mVals.slice(0, 1).map(v => optLabel(FILTER_MOOD_OPTS, v)));
     const tags = [];
     if (/赛博|霓虹|cyber|synth/.test(p)) tags.push('Synthwave');
-    if (/人声|vocal|唱/.test(p)) tags.push('Vocal');
-    if (/lo-?fi|复古|放松|晚风|city/.test(p)) tags.push('Lo-fi');
-    if (/像素|8-?bit|chiptune|游戏/.test(p)) tags.push('Chiptune');
-    if (/太空|星|space/.test(p)) tags.push('Space');
-    if (audioSource === 'imported') tags.unshift('外部导入');
-    if (!tags.length) tags.push(audioSource === 'ai' ? 'AI 创作' : audioSource === 'local_synth' ? '本地合成' : '外部导入');
-    return [...new Set(tags)].slice(0, 3);
+    if (/lo-?fi|复古/.test(p)) tags.push('Lo-fi');
+    if (/像素|8-?bit|chiptune/.test(p)) tags.push('Chiptune');
+    const merged = stdTags.concat(tags);
+    if (audioSource === 'imported') merged.unshift('外部导入');
+    if (!merged.length) merged.push(audioSource === 'ai' ? 'AI 创作' : audioSource === 'local_synth' ? '本地合成' : '外部导入');
+    return [...new Set(merged)].slice(0, 4);
   }
-  const LYRICS_MAX_LINES = 8;
+  const LYRICS_MAX_LINES = 32;
+  const LYRICS_MAX_CHARS = 1000;
   const LYRICS_THEME_BANK = [
-    { test: /雨|rain|潮湿|赛博|cyber|synth/i, lines: ['霓虹落进雨里 城市还没睡', '我们沿着光走 不问终点', '把心跳调成 午夜的频率', '在最后一盏灯熄灭之前', '再唱一遍 这雨夜的歌'] },
-    { test: /午夜|环线|城市|夜行|house|deep/i, lines: ['末班车穿过 午夜的环线', '车窗外的灯 一盏接一盏', '把今天的疲惫 留在站台', '跟着低音 再走远一点', '别急着回家 夜还很长'] },
-    { test: /晚风|下班|lo-?fi|放松|city\s*pop|温柔/i, lines: ['下班后的风 吹散了人群', '把音量调小 让世界慢下来', '便利店的灯 还亮在街角', '这一刻什么都不用想', '就让晚风 替我们说晚安'] },
-    { test: /太空|星|space|宇宙|银河/i, lines: ['我们漂浮在 星港的背面', '远处的光 像没寄出的信', '把呼吸交给 无声的引力', '穿过云层 再靠近一点', '在银河尽头 等一次回声'] },
-    { test: /像素|8-?bit|chiptune|游戏|高能|电玩/i, lines: ['按下开始键 进入这一夜', '像素的光 在屏幕里跳跃', '心跳对齐 八拍的鼓点', '别管分数 只管往前冲', '再来一局 把青春打通关'] },
-    { test: /孤独|安静|失恋|难过|emo|深夜/i, lines: ['房间很安静 灯也没有关', '耳机里的歌 循环到第三遍', '有些话没说 就留在昨天', '等天亮以后 再慢慢习惯', '把没说完的 唱给这夜晚'] },
-    { test: /海|浪|沙滩|夏日|夏天|sea/i, lines: ['海风把黄昏 吹成了蓝色', '浪花一遍遍 擦掉脚印', '我们在岸边 等到灯亮起', '把夏天装进 随身的耳机', '再听一次 潮汐的回声'] }
+    { test: /抒情摇滚|钢琴摇滚|摇滚慢歌|摇滚.*遗憾/i, lines: ['雨停在旧站台的路灯下', '你留下的伞还靠在门边', '木吉他弹到第三遍 弦也哑了一点', '有些话咽下去 比说出来更疼', '我把回忆调小了音量', '却关不掉副歌里的你的名字', '当最后一声和弦散开的时候', '天亮了 我们也终于学会放手'] },
+    { test: /摇滚|朋克|硬摇|英伦|punk|rock/i, lines: ['把黑夜踩碎在脚下', '让引擎烧穿这末班晚霞', '多少冷眼的目光 都甩出车窗之外', '心跳比鼓点更响 谁也不肯退让', '迎着逆光往前闯 哪怕满身是伤', '把那句不甘心 喊到天边都发亮', '今天不做沉默的大多数', '天一亮 我们就是自己的光'] },
+    { test: /国风|古风|古筝|笛|柳|春|汉服|江南|墨|山水|长安|诗词|燕子|明月/i, lines: ['春风十里拂过柳梢头', '燕归梁上呢喃旧温柔', '一纸丹青 画不尽江南烟雨稠', '你在桥边 回眸一笑解千愁', '青山绿水绕 人间好时节', '不如把盏 共赏这一轮明月', '春风十里 吹开满城花千树', '与你并肩 走过这万里山河处', '风过疏竹 疏影落满青石板', '一曲清笛 吹散了浮生悲欢', '春风十里 人间最是相逢暖', '愿把此情 长留在这山水间'] },
+    { test: /雨|rain|潮湿|赛博|cyber|synth/i, lines: ['霓虹落进雨里 城市还没睡', '我们沿着光走 不问终点', '把心跳调成 午夜的频率', '雨点敲在玻璃 像旧日的回音', '在最后一盏灯熄灭之前', '再唱一遍 这雨夜的歌', '让潮湿的风 吹散没说的再见', '等天快亮时 把影子收进衣角'] },
+    { test: /午夜|环线|城市|夜行|house|deep/i, lines: ['末班车穿过 午夜的环线', '车窗外的灯 一盏接一盏', '把今天的疲惫 留在站台', '广播里的声音 温柔地循环', '跟着低音 再走远一点', '别急着回家 夜还很长', '我们在高架桥下 数着星光', '让霓虹照亮 下一站的晴朗'] },
+    { test: /晚风|下班|lo-?fi|放松|city\s*pop|温柔/i, lines: ['下班后的风 吹散了人群', '把音量调小 让世界慢下来', '便利店的灯 还亮在街角', '热咖啡暖手 日子慢慢来', '这一刻什么都不用想', '就让晚风 替我们说晚安', '路灯拉长 两个人的影子', '今晚的梦 一定很轻很轻'] },
+    { test: /太空|星|space|宇宙|银河/i, lines: ['我们漂浮在 星港的背面', '远处的光 像没寄出的信', '把呼吸交给 无声的引力', '舱窗外的星群 缓缓旋转', '穿过云层 再靠近一点', '在银河尽头 等一次回声', '失重的夜里 抱着你的频率', '就算信号断了 也能找到你'] },
+    { test: /像素|8-?bit|chiptune|游戏|高能|电玩/i, lines: ['按下开始键 进入这一夜', '像素的光 在屏幕里跳跃', '心跳对齐 八拍的鼓点', '金币落下的声音 清脆响亮', '别管分数 只管往前冲', '再来一局 把青春打通关', '隐藏关卡 藏着另一个宇宙', '打通关后 天空放起烟火'] },
+    { test: /孤独|安静|失恋|难过|emo|深夜/i, lines: ['房间很安静 灯也没有关', '耳机里的歌 循环到第三遍', '有些话没说 就留在昨天', '窗外的雨 替我叹了口气', '等天亮以后 再慢慢习惯', '把没说完的 唱给这夜晚', '枕头接住 所有失眠的重量', '明天醒来 又会有一点光'] },
+    { test: /海|浪|沙滩|夏日|夏天|sea/i, lines: ['海风把黄昏 吹成了蓝色', '浪花一遍遍 擦掉脚印', '我们在岸边 等到灯亮起', '贝壳里藏着 远方的声音', '把夏天装进 随身的耳机', '再听一次 潮汐的回声', '落日沉进 橘子色的海平线', '我们的笑声 比晚风更轻'] }
+  ];
+  const AI_ALT_TURNAROUNDS = [
+    ['把今晚的故事 唱到天亮以后', '这城市的光 会记得我们来过'],
+    ['每一次呼吸 都和节拍相拥', '直到最后一束灯 也变成彩虹'],
+    ['不问明天去哪 只爱此刻自由', '让回声陪着旋律 飘向更远的宇宙'],
+    ['在喧嚣散场后 依然握紧双手', '这首歌就是我们的 小小星球']
   ];
   const LYRIC_EXTRA_LINES = [
     '让霓虹替我们 把故事说完',
     '把没说完的话 唱进副歌里',
     '等下一盏路灯 再慢慢转弯',
     '如果夜色够长 就别急着醒来',
-    '跟着心跳的拍子 一路向前'
+    '跟着心跳的拍子 一路向前',
+    '把所有的遗憾 都交给晚风'
   ];
-  function generateAiLyrics(prompt) {
+  function generateAiLyrics(prompt, variant) {
     const p = String(prompt || '');
     const theme = LYRICS_THEME_BANK.find(x => x.test.test(p));
-    if (theme) return theme.lines.slice();
-    const brief = p.replace(/[，,。.\n；;!?！？\s]+/g, ' ').trim().slice(0, 10) || '午夜霓虹';
-    return [
-      `把「${brief}」写进今晚的霓虹`,
-      '城市的灯 一盏一盏亮起',
-      '我们踩着节拍 穿过人群',
-      '让这一秒 停在歌里',
-      '午夜霓虹 还在继续'
-    ];
+    const v = Number(variant) || 0;
+    const arr = theme ? theme.lines.slice() : (() => {
+      const brief = p.replace(/[，,。.\n；;!?！？\s]+/g, ' ').trim().slice(0, 10) || '午夜霓虹';
+      return [
+        `把「${brief}」写进今晚的风里`,
+        '城市的灯 一盏一盏亮起',
+        '我们踩着节拍 穿过人群',
+        '把旧故事折成一只纸飞机',
+        `如果今夜还能再爱一回「${brief.slice(0, 4)}」`,
+        '就让心跳 停在最高的音',
+        '让这一秒 停在歌里',
+        '午夜霓虹 还在继续'
+      ];
+    })();
+    if (v > 0 && arr.length >= 6) {
+      const alt = AI_ALT_TURNAROUNDS[v % AI_ALT_TURNAROUNDS.length];
+      arr[arr.length - 2] = alt[0];
+      arr[arr.length - 1] = alt[1];
+    }
+    return arr;
   }
   function splitLyricsInput(raw) {
     return String(raw || '').split(/\r?\n/)
       .map(s => s.replace(/^[\s•·\-*]+/, '').trim())
       .filter(s => s && !/^\[(主歌|副歌|导歌|桥段|前奏|尾奏|verse|chorus|bridge|pre-chorus|intro|outro)[^\]]*\]$/i.test(s));
   }
+  /* No silent line truncation: callers validate the 32-line / 1000-char limit explicitly. */
   function parseLyricsInput(raw) {
-    return splitLyricsInput(raw).slice(0, LYRICS_MAX_LINES);
+    return splitLyricsInput(raw);
   }
   function buildTimedLyrics(lines, durationMs) {
-    const arr = (lines || []).map(s => String(s).trim()).filter(Boolean).slice(0, LYRICS_MAX_LINES);
+    const arr = (lines || []).map(s => String(s).trim()).filter(Boolean);
     if (!arr.length) return [];
     const start = 1800;
-    const maxMs = Math.min(22000, Math.max(8000, Number(durationMs) || 48000));
-    const step = Math.min(3900, (maxMs - start) / arr.length);
+    const total = Math.min(62000, Math.max(16000, Number(durationMs) || 48000));
+    const span = Math.max(arr.length * 700, total * 0.84 - start);
+    const step = Math.min(3200, span / arr.length);
     return arr.map((text, i) => ({
       startMs: Math.round(start + i * step),
-      endMs: Math.round(start + (i + 1) * step - 260),
+      endMs: Math.round(start + (i + 1) * step - Math.min(260, step * 0.15)),
       text
     }));
   }
@@ -1812,6 +2765,7 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
   }
   function lyricSourceLabel(track) {
     if (!track) return '';
+    if (track.lyricConfirmed) return track.lyricSource === 'user' ? '自己写 · 已确认' : 'AI 写词 · 已确认';
     if (track.lyricSource === 'user') return '自定义歌词';
     return track.lyricEdited ? 'AI 写词 · 已修改' : 'AI 写词';
   }
@@ -1819,16 +2773,55 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
   function syncVoiceButtons() {
     $$('#voice-switch button').forEach(b => b.classList.toggle('active', b.dataset.voice === state.voice));
   }
+  function syncGenerateButtonText() {
+    const labelEl = $('#generate-label');
+    const subEl = $('#generate-sub');
+    if (!labelEl || !subEl) return;
+    if (state.createMode !== 'ai') return;
+    if (state.voice === 'vocal') {
+      const raw = $('#lyrics-input') ? $('#lyrics-input').value : state.lyricDraft;
+      const n = splitLyricsInput(raw).length;
+      labelEl.textContent = '确认歌词并生成音乐';
+      if (state.quota <= 0) subEl.textContent = '今日次数已用完 · 刷新页面可重置 Demo';
+      else if (!n) subEl.textContent = '先写词或点「AI 帮我写词」';
+      else subEl.textContent = `锁定当前 ${n} 行歌词演唱${state.withGame ? '' : ' · 仅试听'} · 消耗 1 次`;
+    } else {
+      labelEl.textContent = state.withGame ? '生成歌曲' : '直接生成音乐（纯享试听）';
+      subEl.textContent = state.quota <= 0
+        ? '今日次数已用完 · 刷新页面可重置 Demo'
+        : (state.withGame ? '约 45–60 秒 · 消耗 1 次' : '关闭游玩 · 只出歌 · 消耗 1 次');
+    }
+  }
+  function syncLyricsStatusBar() {
+    const bar = $('#lyrics-status-bar');
+    const txt = $('#lyrics-status-text');
+    if (!bar || !txt) return;
+    const input = $('#lyrics-input');
+    const raw = input ? input.value : state.lyricDraft;
+    const lines = splitLyricsInput(raw);
+    const over = lines.length > LYRICS_MAX_LINES || raw.length > LYRICS_MAX_CHARS;
+    bar.classList.toggle('warn', over);
+    bar.classList.toggle('ready', lines.length > 0 && !over);
+    bar.classList.toggle('missing', lines.length === 0);
+    if (over) txt.textContent = `超出上限（最多 ${LYRICS_MAX_LINES} 行 / ${LYRICS_MAX_CHARS} 字），请删减后再确认`;
+    else if (!lines.length) txt.textContent = '还没有歌词 · 点「AI 帮我写词」或直接输入';
+    else txt.textContent = `歌词草稿已就绪（${lines.length} 行）· 点下方「确认歌词并生成音乐」后按这版演唱`;
+  }
   function updateLyricsCountUI() {
     const input = $('#lyrics-input');
     const el = $('#lyrics-count');
-    if (!input || !el) return;
-    const raw = input.value;
-    const all = splitLyricsInput(raw);
-    const lines = parseLyricsInput(raw);
-    if (all.length > LYRICS_MAX_LINES) el.textContent = `${lines.length} 行（最多 ${LYRICS_MAX_LINES} 行）· ${raw.length} / 500`;
-    else el.textContent = `${lines.length} 行 · ${raw.length} / 500`;
-    el.classList.toggle('warn', raw.length >= 450 || all.length > LYRICS_MAX_LINES);
+    if (input) state.lyricDraft = input.value;
+    if (el && input) {
+      const raw = input.value;
+      const lines = splitLyricsInput(raw);
+      const over = lines.length > LYRICS_MAX_LINES || raw.length > LYRICS_MAX_CHARS;
+      el.textContent = `${lines.length} 行 · ${raw.length} / ${LYRICS_MAX_CHARS}`;
+      el.classList.toggle('warn', over || raw.length >= 900);
+    }
+    const aiBtn = $('#lyrics-ai-write-btn');
+    if (aiBtn) aiBtn.textContent = splitLyricsInput(input ? input.value : state.lyricDraft).length ? '重新写一版' : 'AI 帮我写词';
+    syncLyricsStatusBar();
+    syncGenerateButtonText();
   }
   function syncLyricModeButtons() {
     $$('#lyric-mode-switch button').forEach(b => {
@@ -1842,11 +2835,14 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     if (!card) return;
     card.hidden = !(state.createMode === 'ai' && state.voice === 'vocal');
     syncLyricModeButtons();
-    const isUser = state.lyricMode === 'user';
     const hint = $('#lyrics-ai-hint');
     const wrap = $('#lyrics-editor-wrap');
-    if (hint) hint.hidden = isUser;
-    if (wrap) wrap.hidden = !isUser;
+    if (hint) {
+      hint.textContent = state.lyricMode === 'ai'
+        ? 'AI 先写词，你可以直接在下面改字、增删行；确认这版歌词后才开始生成音乐。'
+        : '自己写歌词，一行一句（[主歌]/[副歌] 标签只作分段、不会唱出来）；确认后歌声按这版唱。';
+    }
+    if (wrap) wrap.hidden = false;
     const input = $('#lyrics-input');
     if (input && input.value !== state.lyricDraft) input.value = state.lyricDraft;
     updateLyricsCountUI();
@@ -1858,35 +2854,52 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     state.lyricDraft = value;
     updateLyricsCountUI();
   }
+  function writeAiLyricsDraft(isRewrite, opts = {}) {
+    const prompt = ($('#prompt-input') && $('#prompt-input').value.trim()) || '午夜霓虹';
+    if (isRewrite) state.lyricVariant = (state.lyricVariant || 0) + 1;
+    const lines = generateAiLyrics(prompt, state.lyricVariant || 0);
+    state.lyricMode = 'ai';
+    setLyricsInputValue(lines.join('\n'));
+    syncLyricsUI();
+    if (!opts.silent) {
+      showToast(isRewrite ? `已换一版歌词（${lines.length} 行），改满意后再确认出歌` : `已生成 ${lines.length} 行歌词草稿，可直接修改后再确认`);
+    }
+  }
   function fillExampleLyrics() {
     const prompt = ($('#prompt-input') && $('#prompt-input').value.trim()) || '午夜霓虹';
-    setLyricsInputValue(generateAiLyrics(prompt).slice(0, LYRICS_MAX_LINES).join('\n'));
-    showToast('已填入示例歌词，可以继续修改');
+    setLyricsInputValue(generateAiLyrics(prompt).join('\n'));
+    showToast('已填入示例歌词，可继续修改，确认后再出歌');
   }
   function completeLyrics() {
     const input = $('#lyrics-input');
     if (!input) return;
     const prompt = ($('#prompt-input') && $('#prompt-input').value.trim()) || '午夜霓虹';
-    const existing = parseLyricsInput(input.value);
-    if (existing.length >= LYRICS_MAX_LINES) {
-      showToast(`最多 ${LYRICS_MAX_LINES} 行，已经够唱一首了`);
+    const all = splitLyricsInput(input.value);
+    if (all.length >= LYRICS_MAX_LINES) {
+      showToast(`最多 ${LYRICS_MAX_LINES} 行，请先删减或开始生成`);
       return;
     }
-    if (!existing.length) {
-      setLyricsInputValue(generateAiLyrics(prompt).slice(0, LYRICS_MAX_LINES).join('\n'));
-      showToast('已生成 5 句歌词，可继续修改');
+    if (!all.length) {
+      const lines = generateAiLyrics(prompt);
+      setLyricsInputValue(lines.join('\n'));
+      showToast(`已生成 ${lines.length} 句歌词草稿，可继续修改`);
       input.focus();
       return;
     }
-    const existingSet = new Set(existing);
+    const existingSet = new Set(all);
     const pool = [...generateAiLyrics(prompt), ...LYRIC_EXTRA_LINES].filter(line => !existingSet.has(line));
-    const additions = pool.slice(0, Math.min(2, LYRICS_MAX_LINES - existing.length));
+    const additions = pool.slice(0, Math.min(2, LYRICS_MAX_LINES - all.length));
     if (!additions.length) {
-      showToast('先写到这儿吧，这几句已经能唱成一首了');
+      showToast('先写到这儿吧，确认后就能按这版出歌了');
       return;
     }
     const base = input.value.replace(/\s+$/, '');
-    setLyricsInputValue((base ? base + '\n' : '') + additions.join('\n'));
+    const next = (base ? base + '\n' : '') + additions.join('\n');
+    if (next.length > LYRICS_MAX_CHARS) {
+      showToast(`歌词总字数不能超过 ${LYRICS_MAX_CHARS} 字，请先删减`);
+      return;
+    }
+    setLyricsInputValue(next);
     showToast(`已补全 ${additions.length} 句，可继续修改`);
     input.focus();
     try { input.setSelectionRange(input.value.length, input.value.length); } catch (err) {}
@@ -1896,6 +2909,8 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     const el = $('#prompt-count');
     el.textContent = `${len} / 500`;
     el.classList.toggle('warn', len >= 450);
+    renderPromptChips();
+    syncPromptAiControls();
   }
   function updateTemplateUI() {
     const tpl = state.createTemplate;
@@ -1908,16 +2923,28 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     const laneText = tpl.mode === 'lane' ? `${tpl.lanes} 轨` : (tpl.mode === 'trackless' ? '8 向' : '12 扇区');
     $('#template-summary').textContent = `${modeName(tpl.mode)} · ${laneText} · ${styleLabel(tpl.noteStyle)} · 难度 ${tpl.difficulty}`;
   }
+  function syncGameSwitchUI() {
+    const on = state.withGame !== false;
+    const toggle = $('#game-toggle');
+    if (toggle) {
+      toggle.classList.toggle('on', on);
+      toggle.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+    const desc = $('#game-switch-desc');
+    if (desc) desc.textContent = on ? '开启后可选谱面模板，生成后可进入「开始演出」' : '已关闭：直接生成音乐，结果页与「我的」都进入试听';
+    const block = $('#template-block');
+    if (block) block.hidden = !on;
+  }
   function updateQuotaUI() {
     $('#quota-num').textContent = String(state.quota);
     const btn = $('#generate-btn');
     if (state.createMode === 'ai') {
       const noQuota = state.quota <= 0;
       btn.disabled = noQuota || !!state.generation;
-      $('#generate-sub').textContent = noQuota ? '今日次数已用完 · 刷新页面可重置 Demo' : '约 45–60 秒 · 消耗 1 次';
     } else {
       btn.disabled = !!state.generation;
     }
+    syncGenerateButtonText();
   }
   function updateImportUI() {
     const file = state.importFile;
@@ -1933,6 +2960,8 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
   }
   function setCreateMode(mode) {
     state.createMode = mode;
+    const vc = $('#view-create');
+    if (vc) vc.classList.remove('showing-result');
     $$('#create-mode-switch button').forEach(b => {
       const active = b.dataset.cmode === mode;
       b.classList.toggle('active', active);
@@ -1966,9 +2995,12 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     }
     syncVoiceButtons();
     syncLyricsUI();
+    syncGameSwitchUI();
     updateQuotaUI();
     updateTemplateUI();
     updateImportUI();
+    updatePromptCount();
+    if (mode !== 'ai' && promptState.data) { promptState.data = null; $('#prompt-ai-preview').hidden = true; renderPromptPreview(); }
   }
   function handleGenerate() {
     if (state.generation) return;
@@ -1977,11 +3009,25 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
       if (state.quota <= 0) { showToast('今日次数已用完（刷新页面可重置 Demo）'); return; }
       const prompt = $('#prompt-input').value.trim();
       if (!prompt) { showToast('先写一句你想要的音乐吧'); $('#prompt-input').focus(); return; }
-      if (state.voice === 'vocal' && state.lyricMode === 'user') {
+      if (state.voice === 'vocal') {
         const raw = $('#lyrics-input').value;
-        const lines = parseLyricsInput(raw);
-        if (!lines.length) { showToast('先写几句歌词，或切回「AI 写词」'); $('#lyrics-input').focus(); return; }
-        if (splitLyricsInput(raw).length > LYRICS_MAX_LINES) showToast(`歌词最多 ${LYRICS_MAX_LINES} 行，已保留前 ${LYRICS_MAX_LINES} 行`);
+        const lines = splitLyricsInput(raw);
+        if (!lines.length) {
+          showToast('先写几句歌词，或点「AI 帮我写词」');
+          $('#lyrics-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          $('#lyrics-input').focus();
+          return;
+        }
+        if (lines.length > LYRICS_MAX_LINES || raw.length > LYRICS_MAX_CHARS) {
+          showToast(`歌词最多 ${LYRICS_MAX_LINES} 行 / ${LYRICS_MAX_CHARS} 字，请删减后再生成（不会自动截断）`);
+          $('#lyrics-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          $('#lyrics-input').focus();
+          return;
+        }
+        state.lyricDraft = raw;
+        const lyricSource = state.lyricMode === 'user' ? 'user' : 'ai';
+        startGeneration('ai', { confirmedLyrics: lines, lyricSource });
+        return;
       }
       startGeneration('ai');
     } else if (mode === 'local') {
@@ -2002,27 +3048,28 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     const isAi = gen.mode === 'ai';
     const isLocal = gen.mode === 'local';
     const withLyrics = isAi && gen.hasVocals;
+    const saveStep = gen.gameEnabled === false ? '转存音频并保存到我的（未公开 · 纯享）' : '转存音频并保存到我的（未公开）';
     const stepLabels = isAi
       ? (withLyrics
         ? [
             '提交任务，预占今日 1 次名额',
-            gen.lyricSource === 'user' ? '按你的歌词分段并对拍' : 'AI 正在根据描述生成歌词',
-            'HappyShrimp 2.0 正在作曲与编曲',
+            `锁定你确认的 ${gen.lyricLines ? gen.lyricLines.length : 0} 行歌词（不重写）`,
+            'HappyShrimp 2.0 按确认歌词作曲演唱',
             '校验音频格式与 45–60 秒时长',
-            '转存对象存储并写入作品草稿'
+            saveStep
           ]
-        : ['提交任务，预占今日 1 次名额', 'HappyShrimp 2.0 正在生成音乐', '校验音频格式与 45–60 秒时长', '转存对象存储并写入作品草稿'])
+        : ['提交任务，预占今日 1 次名额', 'HappyShrimp 2.0 正在生成音乐', '校验音频格式与 45–60 秒时长', saveStep])
       : isLocal
-        ? ['准备参数与随机种子', '合成 48 秒 synthwave 音轨', '生成节奏谱面', '写入作品草稿']
-        : ['读取本地文件（Demo 演示）', '检测 BPM（Demo 示例）', '生成节奏谱面', '写入作品草稿'];
+        ? ['准备参数与随机种子', '合成 48 秒 synthwave 音轨', gen.gameEnabled === false ? '关闭游玩 · 不生成谱面' : '生成节奏谱面', '保存到我的作品库（未公开）']
+        : ['读取本地文件（Demo 演示）', '检测 BPM（Demo 示例）', gen.gameEnabled === false ? '关闭游玩 · 不生成谱面' : '生成节奏谱面', '保存到我的作品库（未公开）'];
     gen.stepLabels = stepLabels;
-    const titleText = isAi ? (withLyrics ? '正在生成带歌词的 AI 歌曲' : '正在生成 AI 歌曲') : isLocal ? '正在本地合成歌曲' : '正在为导入音频生成谱面';
+    const titleText = isAi ? (withLyrics ? '正在按你确认的歌词生成音乐' : '正在生成 AI 歌曲') : isLocal ? '正在本地合成歌曲' : '正在处理导入音频';
     const promptLine = isAi ? gen.prompt : isLocal ? gen.prompt : (state.importFile ? state.importFile.name : gen.prompt);
     const noteText = isAi
       ? (withLyrics
-        ? `Demo 模拟：${gen.lyricSource === 'user' ? '按你写的歌词分句与排时' : '歌词由本地模板模拟生成'}，约 6 秒完成，不会调用真实模型；失败、取消、超时不扣次数。`
+        ? `Demo 模拟：已锁定你确认的 ${gen.lyricLines ? gen.lyricLines.length : 0} 行歌词，出歌时不再另写词；约 6 秒完成，不调用真实模型、不产生费用。`
         : 'Demo 模拟：约 5 秒完成，不会调用真实模型；失败、取消、超时不扣次数。')
-      : 'Demo 模拟：取消不会产生任何记录。';
+      : 'Demo 模拟：生成后默认保存到「我的」未公开，取消不产生任何记录。';
     $('#generation-panel').innerHTML = `<div class="gen-card">
       <div class="gen-head">
         <div class="gen-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
@@ -2058,19 +3105,20 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     const prompt = options.prompt !== undefined ? String(options.prompt) : $('#prompt-input').value.trim();
     const tpl = { ...state.createTemplate };
     const hasVocals = mode === 'ai' && state.voice === 'vocal';
+    const gameEnabled = state.withGame !== false;
     let lyricSource = null;
     let lyricLines = null;
     if (hasVocals) {
-      lyricSource = state.lyricMode === 'user' ? 'user' : 'ai';
-      lyricLines = lyricSource === 'user'
-        ? parseLyricsInput($('#lyrics-input') ? $('#lyrics-input').value : '')
-        : generateAiLyrics(prompt);
-      if (lyricSource === 'user' && !lyricLines.length) lyricLines = generateAiLyrics(prompt);
+      lyricSource = options.lyricSource || (state.lyricMode === 'user' ? 'user' : 'ai');
+      lyricLines = Array.isArray(options.confirmedLyrics)
+        ? options.confirmedLyrics.slice()
+        : parseLyricsInput($('#lyrics-input') ? $('#lyrics-input').value : '');
     }
     const gen = {
       mode,
       prompt,
       tpl,
+      gameEnabled,
       voice: state.voice,
       hasVocals,
       lyricSource,
@@ -2103,12 +3151,12 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
       const stages = gen.hasVocals
         ? [
             [0, 6, 'QUEUED · 排队中', 0],
-            [850, 22, gen.lyricSource === 'user' ? 'SYNCING · 按你的歌词分段与对拍' : 'WRITING · AI 正在生成歌词', 1],
-            [2050, 50, 'GENERATING · HappyShrimp 2.0 作曲中', 2],
+            [850, 22, `LOCKED · 已锁定确认的 ${gen.lyricLines ? gen.lyricLines.length : 0} 行歌词`, 1],
+            [2050, 50, 'GENERATING · 按确认歌词作曲与演唱', 2],
             [3250, 80, 'GENERATING · 编曲与混音中', 2],
             [4200, 92, 'CHECKING · 校验音频格式与 45–60 秒时长', 3],
-            [4900, 96, 'SAVING · 音频转存对象存储', 4],
-            [5400, 100, 'READY · 生成完成，准备草稿', 4]
+            [4900, 96, 'SAVING · 自动保存到我的（未公开）', 4],
+            [5400, 100, 'READY · 已保存到我的夜间电台（未公开）', 4]
           ]
         : [
             [0, 6, 'QUEUED · 排队中', 0],
@@ -2116,7 +3164,7 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
             [2100, 58, 'GENERATING · 编曲与混音中', 1],
             [3300, 84, 'CHECKING · 校验音频格式与 45–60 秒时长', 2],
             [4350, 94, 'SAVING · 音频转存对象存储', 3],
-            [4950, 100, 'READY · 生成完成，准备草稿', 3]
+            [4950, 100, 'READY · 已保存到我的（未公开）', 3]
           ];
       stages.forEach(s => later(s[0], () => setStage(s[3], s[1], s[2])));
       later(gen.hasVocals ? 5800 : 5350, () => { if (state.generation === gen) finishGeneration(gen); });
@@ -2171,15 +3219,18 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
       plays: 0,
       coverSeed,
       chartSeed,
+      gameEnabled: gen.gameEnabled !== false,
       mark: ['N', 'M', 'X', 'Z', 'K', 'V'][coverSeed],
       createdAt: Date.now(),
       owner: true,
-      status: 'visible',
+      status: 'private',
       prompt,
       hasVocals,
       lyrics: hasVocals ? buildTimedLyrics(lyricLines, durationMs) : null,
       lyricSource,
+      lyricConfirmed: hasVocals,
       lyricEdited: false,
+      previewed: false,
       published: false
     };
   }
@@ -2196,10 +3247,15 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     state.resultLyricsEditing = false;
     state.lyricsEditBackup = null;
     state.draftResult = track;
+    // Private-first: save straight into "我的" as unpublished; never auto-push to the square.
+    if (!state.tracks.some(x => x.id === track.id)) state.tracks.unshift(track);
+    if (!state.userTracks.includes(track.id)) state.userTracks.unshift(track.id);
     $('#generation-panel').hidden = true;
     $('#generation-panel').innerHTML = '';
     $('#create-result').hidden = false;
     renderResult();
+    renderFeed();
+    renderMe();
     setTimeout(() => {
       const el = $('#create-result');
       if (el && !el.hidden) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2209,196 +3265,158 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     const t = state.draftResult;
     if (!t) return;
     const sm = sourceMeta(t);
-    const lyricsEditing = !!(state.resultLyricsEditing && t.hasVocals && !t.published);
-    const lyricsRaw = lyricsRawFromTrack(t);
+    const isPublic = t.status === 'visible';
+    const hasGame = t.gameEnabled !== false;
     const lineCount = t.lyrics ? t.lyrics.length : 0;
     let lyricsBlock = '';
     if (t.hasVocals) {
-      let body = '';
-      if (lyricsEditing) {
-        body = `<div class="lyrics-editor">
-          <textarea id="result-lyrics-input" maxlength="500" rows="5" aria-label="编辑歌词" placeholder="写下你的歌词，一行一句，最多 ${LYRICS_MAX_LINES} 行">${escapeHtml(lyricsRaw)}</textarea>
-          <div class="lyrics-editor-foot">
-            <span class="lyrics-editor-count${lyricsRaw.length >= 450 ? ' warn' : ''}" id="result-lyrics-count">${lineCount} 行 · ${lyricsRaw.length} / 500</span>
-            <div class="lyrics-editor-actions">
-              <button class="lyrics-mini-btn" id="result-lyrics-cancel" type="button">取消</button>
-              <button class="lyrics-mini-btn primary" id="result-lyrics-done" type="button">完成</button>
-            </div>
-          </div>
-        </div>`;
-      } else if (t.lyrics && t.lyrics.length) {
-        body = `<div class="lyrics-lines">${t.lyrics.map(l => `<span>${escapeHtml(l.text)}</span>`).join('')}</div>`;
-      } else {
-        body = '<p class="lyrics-hint">还没有歌词，点「编辑歌词」补上几句吧。</p>';
-      }
+      const body = t.lyrics && t.lyrics.length
+        ? `<div class="lyrics-lines">${t.lyrics.map(l => `<span>${escapeHtml(l.text)}</span>`).join('')}</div>`
+        : '<p class="lyrics-hint">这首歌没有歌词。</p>';
       lyricsBlock = `<div class="result-lyrics" id="result-lyrics-block">
         <div class="lyrics-result-head">
-          <span class="lyrics-result-title">LYRICS <span>${escapeHtml(lyricSourceLabel(t))} · ${lyricsEditing ? '编辑中' : lineCount + ' 行'}</span></span>
-          ${!t.published && !lyricsEditing ? '<button class="lyrics-result-edit" id="result-edit-lyrics-btn" type="button">编辑歌词</button>' : ''}
+          <span class="lyrics-result-title">LYRICS <span>${escapeHtml(lyricSourceLabel(t))} · ${lineCount} 行</span></span>
+          <button class="lyrics-result-edit" id="result-relyric-btn" type="button" data-el="result-relyric-btn">改词重唱</button>
         </div>
         ${body}
+        <p class="lyrics-locked-note">歌声已按确认的歌词唱出，这里只读查看；想换词请点「改词重唱」带回创作页重新出歌。</p>
       </div>`;
     }
-    const metaLine = t.hasVocals ? `<br>带人声 / ${escapeHtml(lyricSourceLabel(t))}` : ' · 纯音乐';
-    $('#create-result').innerHTML = `<div class="result-card">
+    const metaLine = t.hasVocals ? `<br>带人声 / ${escapeHtml(lyricSourceLabel(t))}` : '<br>纯音乐';
+    const gameMetaLine = hasGame ? `难度 ${t.difficulty} · ${modeText(t)}` : '未开启节奏游玩 · 纯享试听';
+    const stateBadge = isPublic
+      ? '<span class="badge local">已公开到广场</span>'
+      : '<span class="badge private-badge">未公开 · 已存到我的</span>';
+    const gameBadge = hasGame ? '' : '<span class="badge imported">纯享音乐</span>';
+    $('#view-create').classList.add('showing-result');
+    $('#create-result').innerHTML = `<div class="result-head-bar"><b>✦ 创作完成</b><span>${isPublic ? '已公开到广场' : '已自动保存到我的'}</span></div><div class="result-card" data-status="${isPublic ? 'visible' : 'private'}" data-game="${hasGame ? '1' : '0'}">
       <div class="result-top">
         ${coverHTML(t, 'result-cover')}
         <div class="result-info">
           <div class="badge-row">
             <span class="badge ${sm.cls}">${sm.text}</span>
-            <span class="badge ${t.published ? 'local' : 'imported'}">${t.published ? '已发布到广场' : '已生成 · 待发布'}</span>
+            ${stateBadge}
+            ${gameBadge}
           </div>
-          <input class="result-title-input" id="result-title-input" maxlength="40" value="${escapeHtml(t.title)}" aria-label="作品标题" ${t.published ? 'disabled' : ''}>
-          <div class="result-meta">@${DEMO_USER} · ${formatDuration(t.durationMs)} · BPM ${t.bpm}<br>难度 ${t.difficulty} · ${modeText(t)}${metaLine}</div>
+          <input class="result-title-input" id="result-title-input" maxlength="40" value="${escapeHtml(t.title)}" aria-label="作品标题">
+          <div class="result-meta">@${DEMO_USER} · ${formatDuration(t.durationMs)} · BPM ${t.bpm}<br>${gameMetaLine}${metaLine}</div>
         </div>
       </div>
       ${lyricsBlock}
       <div class="result-actions">
-        <button class="primary-btn" id="result-play-btn" type="button">${ICON.play} 试玩这首歌</button>
-        <button class="primary-btn ${t.published ? 'published' : ''}" id="result-publish-btn" type="button" ${t.published ? 'disabled' : ''}>${t.published ? '✓ 已发布到广场' : '发布到广场'}</button>
+        <button class="primary-btn" id="result-play-btn" type="button" data-el="result-primary-action">${ICON.play} ${hasGame ? '试玩这首歌' : '试听这首歌'}</button>
+        <button class="ghost-btn" id="result-publish-btn" type="button" data-el="${isPublic ? 'result-unpublish-btn' : 'result-publish-btn'}">${isPublic ? '设为私有' : '公开到广场'}</button>
       </div>
       <div class="result-more">
-        <span>${t.published ? '可在「我的」夜间电台查看' : '发布前先试玩，确认谱面手感'}</span>
-        <span style="display:flex;gap:2px;align-items:center">
-          ${t.published ? '<button class="text-btn" id="result-go-feed" type="button">去广场看看 →</button>' : ''}
+        <span>${isPublic ? '广场与「我的」均可见 · 点「设为私有」可撤下广场' : (t.previewed ? '已保存到我的 · 已试听，可公开到广场' : '已保存到我的（未公开）· 试听或试玩后可公开')}</span>
+        <div class="result-more-links">
+          <span style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <button class="text-btn" id="result-go-me" type="button" data-el="result-go-me">去我的 →</button>
+            ${isPublic ? '<button class="text-btn" id="result-go-feed" type="button">去广场 →</button>' : ''}
+          </span>
           <button class="text-btn" id="result-new-btn" type="button">＋ 再创作一首</button>
-        </span>
+        </div>
       </div>
-      <p class="demo-note">Demo：本作品保存在当前页面内存中，刷新后恢复初始示例数据。</p>
+      <p class="demo-note">Demo：作品已在生成完成时自动保存到「我的」（未公开）；只有你点「公开到广场」才会进入广场，刷新页面恢复初始示例。</p>
     </div>`;
   }
-  function beginResultLyricsEdit() {
+  function startRelightLyrics() {
     const t = state.draftResult;
-    if (!t || t.published || !t.hasVocals) return;
-    state.resultLyricsEditing = true;
-    state.lyricsEditBackup = {
-      text: lyricsRawFromTrack(t),
-      lyricEdited: !!t.lyricEdited
-    };
-    renderResult();
-    requestAnimationFrame(() => {
-      const ta = $('#result-lyrics-input');
-      if (!ta) return;
-      ta.focus({ preventScroll: true });
-      try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (err) {}
-    });
-  }
-  function updateResultLyricsCount(raw, lines) {
-    const el = $('#result-lyrics-count');
-    if (!el) return;
-    const all = splitLyricsInput(raw);
-    const n = lines ? lines.length : parseLyricsInput(raw).length;
-    const tooMany = all.length > LYRICS_MAX_LINES;
-    el.textContent = tooMany ? `${n} 行（最多 ${LYRICS_MAX_LINES} 行）· ${raw.length} / 500` : `${n} 行 · ${raw.length} / 500`;
-    el.classList.toggle('warn', raw.length >= 450 || tooMany);
-  }
-  function onResultLyricsInput(ta) {
-    const t = state.draftResult;
-    if (!t || t.published || !ta) return;
-    const raw = ta.value;
-    const lines = parseLyricsInput(raw);
-    t.lyrics = lines.length ? buildTimedLyrics(lines, t.durationMs) : [];
-    const backup = state.lyricsEditBackup;
-    const canonical = lines.join('\n');
-    t.lyricEdited = backup ? (backup.lyricEdited || canonical !== backup.text) : !!t.lyricEdited;
-    updateResultLyricsCount(raw, lines);
-    const title = $('#result-lyrics-block .lyrics-result-title span');
-    if (title) title.textContent = `${lyricSourceLabel(t)} · 编辑中`;
-  }
-  function finishResultLyricsEdit() {
-    const t = state.draftResult;
-    const ta = $('#result-lyrics-input');
-    if (!t) return;
-    if (!ta) {
-      state.resultLyricsEditing = false;
-      state.lyricsEditBackup = null;
-      renderResult();
-      return;
-    }
-    const raw = ta.value;
-    const all = splitLyricsInput(raw);
-    const lines = parseLyricsInput(raw);
-    if (!lines.length) {
-      showToast('歌词不能为空，至少写一句吧');
-      ta.focus();
-      return;
-    }
-    const wasTrimmed = all.length > LYRICS_MAX_LINES;
-    t.lyrics = buildTimedLyrics(lines, t.durationMs);
-    const backup = state.lyricsEditBackup;
-    const canonical = lines.join('\n');
-    t.lyricEdited = backup ? (backup.lyricEdited || canonical !== backup.text) : true;
-    state.resultLyricsEditing = false;
-    state.lyricsEditBackup = null;
-    renderResult();
-    showToast(wasTrimmed ? `最多 ${LYRICS_MAX_LINES} 行，已保留前 ${LYRICS_MAX_LINES} 行并更新` : '歌词已更新，试玩和发布都会用这一版');
-  }
-  function cancelResultLyricsEdit() {
-    const t = state.draftResult;
-    const backup = state.lyricsEditBackup;
-    if (t && backup) {
-      t.lyrics = buildTimedLyrics(backup.text ? backup.text.split(/\r?\n/) : [], t.durationMs);
-      t.lyricEdited = backup.lyricEdited;
-    }
-    state.resultLyricsEditing = false;
-    state.lyricsEditBackup = null;
-    renderResult();
-  }
-  function publishDraft() {
-    const t = state.draftResult;
-    if (!t || t.published) return;
-    const ta = $('#result-lyrics-input');
-    if (ta) onResultLyricsInput(ta);
-    if (t.hasVocals && (!t.lyrics || !t.lyrics.length)) {
-      showToast('歌词不能为空，先补全歌词再发布');
-      if (ta) ta.focus();
-      return;
-    }
-    state.resultLyricsEditing = false;
-    state.lyricsEditBackup = null;
-    const inp = $('#result-title-input');
-    let title = inp ? inp.value.trim() : t.title;
-    if (!title) {
-      const modeKey = t.audioSource === 'ai' ? 'ai' : (t.audioSource === 'local_synth' ? 'local' : 'import');
-      title = deriveTitle(t.prompt, modeKey, state.importFile);
-    }
-    t.title = title.slice(0, 40);
-    t.published = true;
-    t.status = 'visible';
-    t.owner = true;
-    t.artist = DEMO_USER;
-    t.createdAt = Date.now();
-    if (!state.tracks.some(x => x.id === t.id)) {
-      state.tracks.unshift(t);
-      state.userTracks.unshift(t.id);
-    }
-    renderResult();
-    renderFeed();
-    renderMe();
-    showToast('已发布到广场，去「最新」看看');
-  }
-  function resetCreateForNew() {
-    const wasPublished = !!(state.draftResult && state.draftResult.published);
+    if (!t || !t.hasVocals) return;
+    const raw = lyricsRawFromTrack(t);
     state.draftResult = null;
-    state.resultLyricsEditing = false;
-    state.lyricsEditBackup = null;
-    state.remixOf = null;
+    $('#view-create').classList.remove('showing-result');
     $('#create-result').hidden = true;
     $('#create-result').innerHTML = '';
     $('#generation-panel').hidden = true;
     $('#generation-panel').innerHTML = '';
     $('#create-form').hidden = false;
-    if (wasPublished) {
-      $('#prompt-input').value = '';
-      updatePromptCount();
-      state.importFile = null;
-      updateImportUI();
-      state.lyricMode = 'ai';
-      state.lyricDraft = '';
-      const li = $('#lyrics-input');
-      if (li) li.value = '';
-      updateLyricsCountUI();
+    state.voice = 'vocal';
+    state.lyricMode = t.lyricSource === 'user' ? 'user' : 'ai';
+    state.lyricDraft = raw;
+    state.withGame = t.gameEnabled !== false;
+    $('#prompt-input').value = t.prompt || t.title;
+    updatePromptCount();
+    const li = $('#lyrics-input');
+    if (li) li.value = raw;
+    setCreateMode('ai');
+    showToast(`已带回 ${splitLyricsInput(raw).length} 行歌词，改完确认会重新出歌（再耗 1 次，原作品保留在「我的」）`);
+    setTimeout(() => {
+      const card = $('#lyrics-card');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (li) {
+        try { li.focus({ preventScroll: true }); li.setSelectionRange(li.value.length, li.value.length); } catch (err) {}
+      }
+    }, 80);
+  }
+  function ensureTrackSavedInMe(t) {
+    if (!state.tracks.some(x => x.id === t.id)) state.tracks.unshift(t);
+    if (!state.userTracks.includes(t.id)) state.userTracks.unshift(t.id);
+    t.owner = true;
+  }
+  function syncDraftTitleFromInput() {
+    const t = state.draftResult;
+    const inp = $('#result-title-input');
+    if (t && inp) {
+      const modeKey = t.audioSource === 'ai' ? 'ai' : (t.audioSource === 'local_synth' ? 'local' : 'import');
+      const v = inp.value.trim() || deriveTitle(t.prompt, modeKey, state.importFile);
+      t.title = v.slice(0, 40);
+      inp.value = t.title;
     }
+  }
+  function makeTrackPublic(t) {
+    if (!t) return false;
+    if (!t.previewed) {
+      showToast(`公开到广场前，先点「${t.gameEnabled === false ? '试听' : '试玩'}」听一下这首歌吧`);
+      return false;
+    }
+    ensureTrackSavedInMe(t);
+    t.status = 'visible';
+    t.published = true;
+    renderFeed();
+    renderMe();
+    if (state.draftResult === t) renderResult();
+    showToast('已公开到广场，可在广场「最新」看到');
+    return true;
+  }
+  function makeTrackPrivate(t) {
+    if (!t) return;
+    t.status = 'private';
+    t.published = false;
+    renderFeed();
+    renderMe();
+    if (state.draftResult === t) renderResult();
+    showToast('已设为未公开：广场不再展示，仍保留在「我的」');
+  }
+  function toggleTrackVisibility(track) {
+    if (!track || track.status === 'hidden') return;
+    if (track.status === 'visible') makeTrackPrivate(track);
+    else makeTrackPublic(track);
+  }
+  function publishDraft() {
+    const t = state.draftResult;
+    if (!t) return;
+    syncDraftTitleFromInput();
+    if (t.status === 'visible') makeTrackPrivate(t);
+    else makeTrackPublic(t);
+  }
+  function resetCreateForNew() {
+    state.draftResult = null;
+    state.remixOf = null;
+    $('#view-create').classList.remove('showing-result');
+    $('#create-result').hidden = true;
+    $('#create-result').innerHTML = '';
+    $('#generation-panel').hidden = true;
+    $('#generation-panel').innerHTML = '';
+    $('#create-form').hidden = false;
+    $('#prompt-input').value = '';
+    updatePromptCount();
+    state.importFile = null;
+    updateImportUI();
+    state.lyricMode = 'ai';
+    state.lyricDraft = '';
+    const li = $('#lyrics-input');
+    if (li) li.value = '';
     setCreateMode(state.createMode);
     requestAnimationFrame(() => {
       $('#app-body').scrollTo({ top: 0, behavior: 'smooth' });
@@ -2450,12 +3468,13 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
       difficulty: track.difficulty || 6
     };
     state.voice = track.hasVocals ? 'vocal' : 'instrumental';
+    state.withGame = track.gameEnabled !== false;
     state.lyricMode = 'ai';
-    state.lyricDraft = '';
+    state.lyricDraft = track.hasVocals && track.lyrics && track.lyrics.length ? lyricsRawFromTrack(track) : '';
     state.resultLyricsEditing = false;
     state.lyricsEditBackup = null;
     const li = $('#lyrics-input');
-    if (li) li.value = '';
+    if (li) li.value = state.lyricDraft;
     updateLyricsCountUI();
     $('#prompt-input').value = remixPrompt.slice(0, 500);
     updatePromptCount();
@@ -2470,21 +3489,30 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     const liked = state.liked.has(t.id);
     const sm = sourceMeta(t);
     const hidden = t.status === 'hidden';
+    const isPrivate = t.status === 'private';
+    const hasGame = t.gameEnabled !== false;
     const idEsc = escapeHtml(t.id);
     const coverAttrs = hidden ? '' : `data-action="detail" data-id="${idEsc}" role="button" tabindex="0" aria-label="查看 ${escapeHtml(t.title)} 歌曲详情" title="点击查看歌曲详情"`;
-    return `<div class="me-card ${hidden ? 'me-hidden' : ''}" data-id="${idEsc}">
+    const visBadge = hidden
+      ? '<span class="badge danger" style="padding:2px 5px;font-size:9px">已下架</span>'
+      : (isPrivate
+        ? '<span class="badge private-badge" style="padding:2px 5px;font-size:9px">未公开</span>'
+        : '<span class="badge local" style="padding:2px 5px;font-size:9px">已公开</span>');
+    const visActionBtn = hidden ? '' : `<button class="mini-btn ${isPrivate ? 'publish-mini' : ''}" data-action="visibility" data-id="${idEsc}" type="button" data-el="me-visibility-btn">${isPrivate ? '公开' : '转私有'}</button>`;
+    return `<div class="me-card ${hidden ? 'me-hidden' : ''}" data-id="${idEsc}" data-status="${t.status}">
       ${coverHTML(t, '', coverAttrs)}
       <div class="me-info">
         <h3>${escapeHtml(t.title)}</h3>
         <div class="meta">
           <span class="badge ${sm.cls}" style="padding:2px 5px;font-size:9px">${sm.text}</span>
-          <span>${modeText(t)}</span>
-          ${hidden ? '<span class="badge danger" style="padding:2px 5px;font-size:9px">已下架</span>' : ''}
+          <span>${hasGame ? modeText(t) : '纯享音乐'}</span>
+          ${visBadge}
         </div>
-        <div class="nums">${formatNum(t.likes + (liked ? 1 : 0))} 赞 · ${formatNum(t.plays)} 次游玩 · ${formatDuration(t.durationMs)}</div>
+        <div class="nums">${formatNum(t.likes + (liked ? 1 : 0))} 赞 · ${formatNum(t.plays)} ${hasGame ? '次游玩' : '次聆听'} · ${formatDuration(t.durationMs)}</div>
       </div>
       <div class="me-actions">
-        <button class="mini-btn play-mini" data-action="play" data-id="${idEsc}" type="button" ${hidden ? 'disabled title="已下架作品暂不可公开试玩"' : ''}>${ICON.play} 试玩</button>
+        <button class="mini-btn play-mini" data-action="play" data-id="${idEsc}" type="button" ${hidden ? 'disabled title="已下架作品暂不可公开试玩"' : ''}>${ICON.play} ${hasGame ? '试玩' : '试听'}</button>
+        ${visActionBtn}
         <button class="mini-btn" data-action="remix" data-id="${idEsc}" type="button">${ICON.remix} 再创作</button>
       </div>
     </div>`;
@@ -2499,12 +3527,12 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     const totalLikes = list.reduce((sum, t) => sum + t.likes + (state.liked.has(t.id) ? 1 : 0), 0);
     const totalPlays = list.reduce((sum, t) => sum + t.plays, 0);
     $('#me-stats').innerHTML = `
-      <div class="stat-card"><b>${list.length}</b><span>发布作品</span></div>
+      <div class="stat-card"><b>${list.length}</b><span>我的作品</span></div>
       <div class="stat-card"><b>${formatNum(totalLikes)}</b><span>获得点赞</span></div>
-      <div class="stat-card"><b>${formatNum(totalPlays)}</b><span>被游玩</span></div>`;
-    $('#me-count').textContent = `${list.length} 首`;
+      <div class="stat-card"><b>${formatNum(totalPlays)}</b><span>播放与游玩</span></div>`;
+    $('#me-count').textContent = `${list.length} 首 · 含未公开`;
     if (!list.length) {
-      $('#me-list').innerHTML = `<div class="me-empty">还没有发布作品<br>去创作台做第一首歌吧<br><button class="primary-btn" id="me-go-create" type="button">去创作</button></div>`;
+      $('#me-list').innerHTML = `<div class="me-empty">还没有作品<br>去创作台做第一首歌吧，生成后会自动保存在这里<br><button class="primary-btn" id="me-go-create" type="button">去创作</button></div>`;
       return;
     }
     $('#me-list').innerHTML = list.map(meCardHTML).join('');
@@ -2528,9 +3556,11 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     const aiLine = track.audioSource === 'imported'
       ? '导入的音质很干净，希望多来点这种复古味。'
       : (track.audioSource === 'local_synth' ? '本地合成能做成这样很惊喜，循环听不腻。' : `AI 生成的 ${track.bpm} BPM 很稳，副歌前那一下停顿太会了。`);
-    const playLine = track.mode === 'ring'
-      ? '圆盘打起来很带感，音画同步做得好。'
-      : `${track.hasVocals ? '歌词跟拍点贴得很紧' : '谱面跟鼓点贴得很紧'}，${track.difficulty} 级不算劝退。`;
+    const playLine = track.gameEnabled === false
+      ? '旋律和编曲很耐听，适合戴耳机单曲循环。'
+      : (track.mode === 'ring'
+        ? '圆盘打起来很带感，音画同步做得好。'
+        : `${track.hasVocals ? '歌词跟拍点贴得很紧' : '谱面跟鼓点贴得很紧'}，${track.difficulty} 级不算劝退。`);
     return [
       { user: 'Luna_9', text: track.hasVocals ? '副歌一进来就单曲循环了，氛围感好强。' : `${tag} 的节拍很稳，戴耳机听很舒服。`, time: '2 分钟前', likes: 42 },
       { user: 'Mori', text: track.audioSource === 'ai' ? '层次感挺惊喜的，已经点赞。' : '夜晚通勤路上听正好，收藏了。', time: '8 分钟前', likes: 27 },
@@ -2541,12 +3571,12 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     ];
   }
   function getComments(track) {
-    if (!track) return [];
+    if (!track || track.status === 'private') return [];
     if (!state.comments[track.id]) state.comments[track.id] = seedComments(track);
     return state.comments[track.id];
   }
   function playerCommentCount(track) {
-    if (!track) return 0;
+    if (!track || track.status === 'private') return 0;
     const base = Math.max(2, Math.round((Number(track.likes) || 0) / 13));
     const added = (state.comments[track.id] || []).filter(c => c.mine).length;
     return base + added;
@@ -2579,7 +3609,8 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     if (track.audioSource === 'ai') {
       let writer = 'AI 辅助生成 · Demo 示例';
       if (track.hasVocals) {
-        if (track.lyricSource === 'user') writer = '用户提供 · 自定义歌词';
+        if (track.lyricConfirmed) writer = track.lyricSource === 'user' ? '用户提供 · 已确认歌词' : 'AI 写词 · 用户已确认';
+        else if (track.lyricSource === 'user') writer = '用户提供 · 自定义歌词';
         else if (track.lyricEdited) writer = 'AI 辅助生成 · 已修改';
       } else {
         writer = '—（纯音乐）';
@@ -2620,7 +3651,7 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     const replies = playerReplies(track);
     main.innerHTML = p.repliesOpen ? playerRepliesHTML(track) : playerSlideHTML(track);
     const rbtn = $('#player-replies-btn');
-    if (rbtn) rbtn.innerHTML = p.repliesOpen ? '返回歌词 <span>›</span>' : `查看 ${replies.length} 条回复 <span>›</span>`;
+    if (rbtn) rbtn.innerHTML = track.status === 'private' ? '未公开作品 · 仅自己可见' : (p.repliesOpen ? '返回歌词 <span>›</span>' : `查看 ${replies.length} 条回复 <span>›</span>`);
     const dots = $('#player-dots');
     if (dots) {
       dots.innerHTML = slides.map((_, i) => `<button class="player-dot ${!p.repliesOpen && i === p.slide ? 'active' : ''}" data-player-dot="${i}" type="button" role="tab" aria-label="第 ${i + 1} 张" aria-selected="${!p.repliesOpen && i === p.slide}"></button>`).join('');
@@ -2632,8 +3663,10 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     const cv = ((Number(track.coverSeed) || 0) % 6 + 6) % 6;
     const mark = track.mark || ['N', 'M', 'X', 'Z', 'K', 'V'][cv];
     const credits = playerCredits(track);
-    const chips = [playerSourceShort(track), `BPM ${track.bpm}`, `难度 ${track.difficulty}`]
-      .map(c => `<span class="player-chip">${escapeHtml(c)}</span>`).join('');
+    const chipList = track.gameEnabled === false
+      ? [playerSourceShort(track), `BPM ${track.bpm}`, '纯享试听']
+      : (track.status === 'private' ? [playerSourceShort(track), `BPM ${track.bpm}`, '未公开'] : [playerSourceShort(track), `BPM ${track.bpm}`, `难度 ${track.difficulty}`]);
+    const chips = chipList.map(c => `<span class="player-chip">${escapeHtml(c)}</span>`).join('');
     const isSelf = track.artist === DEMO_USER;
     const followed = isSelf || state.followed.has(track.artist);
     const followLabel = isSelf ? '我的作品' : (state.followed.has(track.artist) ? '已关注' : '关注');
@@ -2690,7 +3723,7 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
           </button>
         </div>
         <div class="player-action-btns">
-          <button class="player-listen-btn" id="player-listen-btn" type="button">免费试玩</button>
+          <button class="player-listen-btn" id="player-listen-btn" type="button">${track.gameEnabled === false ? (preview.playing ? '暂停' : '试听') : '免费试玩'}</button>
           <button class="player-more-btn" id="player-more-btn" type="button" aria-label="更多操作" title="举报作品">⋮</button>
         </div>
       </div>
@@ -2699,7 +3732,7 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
           <span class="player-progress-rail"><i id="player-progress-fill"></i></span>
           <span class="player-progress-knob" id="player-progress-knob"></span>
         </button>
-        <button class="player-listen-link" id="player-listen-link" type="button">本次免费试听，立即试玩 &gt;</button>
+        <button class="player-listen-link" id="player-listen-link" type="button">${track.gameEnabled === false ? (preview.playing ? '纯享试听中 · 已关闭节奏游玩' : '已关闭节奏游玩 · 点「试听」播放音乐') : '本次免费试听，立即试玩 &gt;'}</button>
       </div>`;
     updatePlayerCard(track);
     updatePreviewProgressUI(preview.offset || 0);
@@ -2896,6 +3929,15 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     const inPlayer = !!state.player;
     nav.classList.toggle('is-playing', inPlayer && !!playing);
     if (label) label.textContent = (inPlayer && playing) ? '暂停' : '播放';
+    const listenBtn = $('#player-listen-btn');
+    if (listenBtn && state.player) {
+      const cur = state.tracks.find(t => t.id === state.player.trackId);
+      if (cur && cur.gameEnabled === false) {
+        listenBtn.textContent = playing ? '暂停' : '试听';
+        const link = $('#player-listen-link');
+        if (link) link.textContent = playing ? '纯享试听中 · 已关闭节奏游玩' : '已暂停 · 点「试听」继续播放';
+      }
+    }
     if (!center) return;
     if (inPlayer) {
       const text = playing ? '暂停试听' : '播放试听';
@@ -3043,8 +4085,10 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     const cv = ((Number(track.coverSeed) || 0) % 6 + 6) % 6;
     const mark = track.mark || ['N', 'M', 'X', 'Z', 'K', 'V'][cv];
     const credits = playerCredits(track);
-    const chips = [playerSourceShort(track), `BPM ${track.bpm}`, `难度 ${track.difficulty}`]
-      .map(c => `<span class="player-chip">${escapeHtml(c)}</span>`).join('');
+    const chipList = track.gameEnabled === false
+      ? [playerSourceShort(track), `BPM ${track.bpm}`, '纯享试听']
+      : (track.status === 'private' ? [playerSourceShort(track), `BPM ${track.bpm}`, '未公开'] : [playerSourceShort(track), `BPM ${track.bpm}`, `难度 ${track.difficulty}`]);
+    const chips = chipList.map(c => `<span class="player-chip">${escapeHtml(c)}</span>`).join('');
     const slides = playerSlides(track);
     const slide = slides[0] || { lines: [], hashtag: '' };
     const lines = slide.lines.map(l => escapeHtml(l)).join('<br>');
@@ -3300,7 +4344,7 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
           <p>${escapeHtml(c.text)}</p>
           <span class="comment-item-foot">${PLAYER_ICON.heart(false)} ${Number(c.likes) || 0}</span>
         </div>
-      </div>`).join('') + `<p class="comment-list-note">仅展示部分示例评论 · Demo 不接真实后端，刷新后新增评论会重置</p>`;
+      </div>`).join('') + `<p class="comment-list-note">${track.status === 'private' ? '这首歌还未公开，公开到广场后才会收到大家的评论' : '仅展示部分示例评论 · Demo 不接真实后端，刷新后新增评论会重置'}</p>`;
     const total = $('#comment-total');
     if (total) total.textContent = formatNum(playerCommentCount(track));
   }
@@ -3341,6 +4385,7 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     if (!track) return;
     const input = $('#comment-input');
     if (!input) return;
+    if (track.status === 'private') { showToast('未公开作品暂不接收公开评论，公开后再来分享吧'); return; }
     const text = String(input.value || '').trim();
     if (!text) { input.focus(); return; }
     getComments(track).unshift({ user: DEMO_USER, text: text.slice(0, 200), time: '刚刚', likes: 0, mine: true });
@@ -3382,6 +4427,10 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     setPlayerPlayIcon(false);
     updatePreviewProgressUI(0);
     setPagerTransform(0, false);
+    if (opts && opts.autoplay) {
+      track.previewed = true;
+      startPreview();
+    }
   }
   function closePlayer() {
     cancelPagerMotion();
@@ -3398,6 +4447,7 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     $$('.bottom-nav .nav-btn').forEach(b => {
       if (b.dataset.tab === state.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
+    if (state.draftResult && !$('#create-result').hidden) renderResult();
     if (!layer || layer.hidden) return;
     layer.classList.remove('entering');
     layer.classList.add('closing');
@@ -3447,14 +4497,18 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     if (e.target.closest('#player-card-like') || e.target.closest('#player-like-stat')) {
       togglePlayerLike(track);
     } else if (e.target.closest('#player-replies-btn')) {
+      if (track.status === 'private') { showToast('未公开作品仅自己可见，公开到广场后才会收到回复'); return; }
       state.player.repliesOpen = !state.player.repliesOpen;
       updatePlayerCard(track);
     } else if (e.target.closest('#player-share-stat')) {
+      if (track.status === 'private') { showToast('未公开作品仅自己可见，公开后才能分享'); return; }
       shareTrack(track);
     } else if (e.target.closest('#player-follow-btn')) {
       togglePlayerFollow(track, e.target.closest('#player-follow-btn'));
     } else if (e.target.closest('#player-listen-btn') || e.target.closest('#player-listen-link')) {
-      openGameFromPlayer(track);
+      track.previewed = true;
+      if (track.gameEnabled === false) togglePreview();
+      else openGameFromPlayer(track);
     } else if (e.target.closest('#player-more-btn')) {
       openReport(track);
     } else if (e.target.closest('#player-progress')) {
@@ -3480,7 +4534,10 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     });
     if (tab === 'feed') renderFeed();
     if (tab === 'me') renderMe();
-    if (tab === 'create') { syncVoiceButtons(); syncLyricsUI(); updateTemplateUI(); updateQuotaUI(); }
+    if (tab === 'create') {
+      syncVoiceButtons(); syncLyricsUI(); syncGameSwitchUI(); updateTemplateUI(); updateQuotaUI();
+      $('#view-create').classList.toggle('showing-result', !!(state.draftResult && !$('#create-result').hidden));
+    }
     if (window.NeonGame && window.NeonGame.isOpen && window.NeonGame.isOpen()) return;
     $('#app-body').scrollTo({ top: 0, behavior: 'auto' });
   }
@@ -3548,7 +4605,40 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     $('#active-filters').addEventListener('click', e => {
       const chip = e.target.closest('[data-clear]');
       if (!chip) return;
-      state.filters[chip.dataset.clear] = 'all';
+      const key = chip.dataset.clear;
+      state.filters[key] = 'all';
+      if (key === 'play' && state.filters.play === 'all') {
+        // 从「纯享音乐」恢复全部后无需额外重置
+      }
+      state.visibleCount = 6;
+      renderFeed();
+    });
+    $('#quick-filter-row').addEventListener('click', e => {
+      const btn = e.target.closest('[data-quick]');
+      if (!btn) return;
+      const item = QUICK_FILTER_ITEMS.find(x => x.key === btn.dataset.quick);
+      if (!item) return;
+      if (item.key === 'all') {
+        state.filters.genre = 'all';
+        state.filters.mood = 'all';
+        state.filters.vocals = 'all';
+      } else if (isQuickItemActive(item, state.filters)) {
+        Object.keys(item.patch).forEach(k => { state.filters[k] = 'all'; });
+      } else {
+        Object.keys(item.patch).forEach(k => { state.filters[k] = item.patch[k]; });
+      }
+      state.visibleCount = 6;
+      renderFeed();
+    });
+    $('#feed-relax-chips').addEventListener('click', e => {
+      const btn = e.target.closest('[data-relax]');
+      if (!btn) return;
+      if (btn.dataset.relax === '__query__') {
+        state.query = '';
+        $('#search-input').value = '';
+      } else {
+        state.filters[btn.dataset.relax] = 'all';
+      }
       state.visibleCount = 6;
       renderFeed();
     });
@@ -3560,19 +4650,28 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     // 筛选弹层
     $('#open-filter').addEventListener('click', openFilterSheet);
     $$('#filter-layer [data-close="filter"]').forEach(el => el.addEventListener('click', () => closeLayer('filter')));
-    ['mode', 'difficulty', 'bpm'].forEach(group => {
-      $(`#filter-${group}`).addEventListener('click', e => {
-        const btn = e.target.closest('button[data-value]');
-        if (!btn) return;
-        state.pendingFilters[group] = btn.dataset.value;
-        syncFilterSheet();
-      });
-    });
-    $('#filter-reset').addEventListener('click', () => {
-      state.pendingFilters = { mode: 'all', difficulty: 'all', bpm: 'all' };
+    $('#filter-sheet-body').addEventListener('click', e => {
+      const btn = e.target.closest('.opt-pills button[data-value]');
+      if (!btn) return;
+      const groupEl = btn.closest('.opt-pills');
+      const group = groupEl && groupEl.id.startsWith('filter-') ? groupEl.id.slice(7) : '';
+      if (!FILTER_GROUPS.includes(group)) return;
+      const val = btn.dataset.value;
+      state.pendingFilters[group] = val;
+      if (group === 'play' && val === 'pure') {
+        state.pendingFilters.mode = 'all';
+        state.pendingFilters.difficulty = 'all';
+      }
+      if ((group === 'mode' || group === 'difficulty') && val !== 'all' && state.pendingFilters.play === 'pure') {
+        state.pendingFilters.play = 'playable';
+      }
       syncFilterSheet();
     });
-    $('#filter-apply').addEventListener('click', applyFilters);
+    $('#filter-reset').addEventListener('click', () => {
+      state.pendingFilters = defaultFeedFilters();
+      syncFilterSheet();
+    });
+    $('#filter-apply').addEventListener('click', () => { if (!$('#filter-apply').disabled) applyFilters(); });
 
     // 举报弹层
     $$('#report-layer [data-close="report"]').forEach(el => el.addEventListener('click', () => closeLayer('report')));
@@ -3595,8 +4694,7 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
       if (!btn) return;
       const target = btn.dataset.cmode;
       if (state.generation) { showToast('正在生成中，请等待完成或先取消'); return; }
-      if (state.draftResult && !state.draftResult.published) { showToast('当前有待发布作品，先发布或点「再创作一首」'); return; }
-      if (state.draftResult && state.draftResult.published) {
+      if (state.draftResult) {
         state.draftResult = null;
         $('#create-result').hidden = true;
         $('#create-result').innerHTML = '';
@@ -3610,32 +4708,85 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
       const btn = e.target.closest('button[data-prompt]');
       if (!btn) return;
       $('#prompt-input').value = btn.dataset.prompt;
+      promptState.aiChips = null;
+      promptState.appliedBackup = null;
       updatePromptCount();
-      $('#prompt-input').focus();
+      try { $('#prompt-input').focus({ preventScroll: true }); } catch (err) { $('#prompt-input').focus(); }
+    });
+    $('#example-chips-refresh').addEventListener('click', () => {
+      promptState.aiChips = null;
+      promptState.offset = (promptState.offset || 0) + 1;
+      renderPromptChips();
+    });
+    $('#prompt-ai-fill-btn').addEventListener('click', requestAiPromptExpand);
+    $('#prompt-undo-btn').addEventListener('click', undoPromptReplace);
+    $('#prompt-ai-preview').addEventListener('click', e => {
+      const tabBtn = e.target.closest('[data-pa-tab]');
+      if (tabBtn) {
+        promptState.tab = Number(tabBtn.dataset.paTab) || 0;
+        renderPromptPreview();
+        return;
+      }
+      const actBtn = e.target.closest('[data-pa-act]');
+      if (!actBtn) return;
+      const act = actBtn.dataset.paAct;
+      if (act === 'close') {
+        promptState.data = null;
+        $('#prompt-ai-preview').hidden = true;
+        $('#prompt-ai-preview').innerHTML = '';
+      } else if (act === 'apply') {
+        applyPromptPreview(false);
+      } else if (act === 'apply-lyrics') {
+        applyPromptPreview(true);
+      }
     });
     $('#voice-switch').addEventListener('click', e => {
       const btn = e.target.closest('button[data-voice]');
       if (!btn) return;
-      state.voice = btn.dataset.voice;
-      syncVoiceButtons();
-      syncLyricsUI();
+      const nextVoice = btn.dataset.voice;
+      const enteredVocalFresh = nextVoice === 'vocal' && state.voice !== 'vocal' && !splitLyricsInput($('#lyrics-input').value).length;
+      state.voice = nextVoice;
+      if (enteredVocalFresh && state.lyricMode === 'ai') {
+        writeAiLyricsDraft(false, { silent: true });
+        showToast('已先备好歌词草稿，可直接修改，确认后再生成音乐');
+      } else {
+        syncVoiceButtons();
+        syncLyricsUI();
+        updateQuotaUI();
+      }
     });
     $('#lyric-mode-switch').addEventListener('click', e => {
       const btn = e.target.closest('button[data-lyric-mode]');
       if (!btn) return;
-      state.lyricMode = btn.dataset.lyricMode;
+      const targetMode = btn.dataset.lyricMode;
+      const changed = targetMode !== state.lyricMode;
+      state.lyricMode = targetMode;
       syncLyricsUI();
-      if (state.lyricMode === 'user') {
+      if (targetMode === 'ai' && changed) {
+        writeAiLyricsDraft(false, { silent: true });
+        showToast('已按描述生成 AI 歌词草稿，可直接修改');
+      } else if (targetMode === 'user') {
         const li = $('#lyrics-input');
         if (li) setTimeout(() => { try { li.focus({ preventScroll: true }); } catch (err) { li.focus(); } }, 0);
       }
+      updateQuotaUI();
     });
     $('#lyrics-input').addEventListener('input', e => {
       state.lyricDraft = e.target.value;
       updateLyricsCountUI();
     });
-    $('#lyrics-example-btn').addEventListener('click', fillExampleLyrics);
+    $('#lyrics-ai-write-btn').addEventListener('click', () => {
+      const hasExisting = splitLyricsInput(state.lyricDraft).length > 0;
+      writeAiLyricsDraft(hasExisting);
+      updateQuotaUI();
+    });
+    $('#lyrics-example-btn').addEventListener('click', () => { fillExampleLyrics(); updateQuotaUI(); });
     $('#lyrics-complete-btn').addEventListener('click', completeLyrics);
+    $('#game-toggle').addEventListener('click', () => {
+      state.withGame = !state.withGame;
+      syncGameSwitchUI();
+      updateQuotaUI();
+    });
     $('#mode-pills').addEventListener('click', e => {
       const btn = e.target.closest('button[data-mode]');
       if (!btn) return;
@@ -3688,23 +4839,23 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     $('#create-result').addEventListener('click', e => {
       if (e.target.closest('#result-play-btn')) {
         const t = state.draftResult;
-        if (t && t.hasVocals && (!t.lyrics || !t.lyrics.length)) {
-          showToast('歌词不能为空，先补全歌词再试玩');
-          const ta = $('#result-lyrics-input');
-          if (ta) ta.focus();
-          return;
+        if (!t) return;
+        t.previewed = true;
+        if (t.gameEnabled !== false && window.NeonGame) {
+          window.NeonGame.open(t);
+        } else {
+          openPlayer(t, { source: 'me', autoplay: true });
+          renderResult();
         }
-        if (t && window.NeonGame) window.NeonGame.open(t);
-      } else if (e.target.closest('#result-edit-lyrics-btn')) {
-        beginResultLyricsEdit();
-      } else if (e.target.closest('#result-lyrics-cancel')) {
-        cancelResultLyricsEdit();
-      } else if (e.target.closest('#result-lyrics-done')) {
-        finishResultLyricsEdit();
+      } else if (e.target.closest('#result-relyric-btn')) {
+        startRelightLyrics();
       } else if (e.target.closest('#result-publish-btn')) {
         publishDraft();
       } else if (e.target.closest('#result-new-btn')) {
         resetCreateForNew();
+      } else if (e.target.closest('#result-go-me')) {
+        renderMe();
+        setTab('me');
       } else if (e.target.closest('#result-go-feed')) {
         state.sort = 'latest';
         state.visibleCount = 6;
@@ -3713,10 +4864,10 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
       }
     });
     $('#create-result').addEventListener('input', e => {
-      if (e.target.id === 'result-title-input' && state.draftResult && !state.draftResult.published) {
+      if (e.target.id === 'result-title-input' && state.draftResult) {
         state.draftResult.title = e.target.value.slice(0, 40);
-      } else if (e.target.id === 'result-lyrics-input') {
-        onResultLyricsInput(e.target);
+        renderMe();
+        if (state.draftResult.status === 'visible') renderFeed();
       }
     });
 
@@ -3758,7 +4909,14 @@ textarea#result-lyrics-input::placeholder{color:#5F777D}
     modeName,
     styleLabel,
     clamp,
-    lyricSourceLabel
+    lyricSourceLabel,
+    openPlayer,
+    getState: () => state,
+    getFilteredTracks,
+    getTrackGenres,
+    getTrackMoods,
+    buildPromptExpansion,
+    defaultFeedFilters
   };
 })();
 </script>

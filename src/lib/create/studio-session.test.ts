@@ -43,11 +43,14 @@ test("studio session round-trips through storage and clears cleanly", () => {
       coverSeed: 0,
       chartSeed: 10,
       createdAt: 12345,
-      status: "visible" as const,
+      status: "private" as const,
       prompt: "赛博雨夜",
-      hasVocals: false,
+      hasVocals: true,
       lyrics: null,
       published: false,
+      privateTrackId: "track-private-1",
+      gameEnabled: false,
+      lyricConfirmed: true,
     },
   };
   writeStudioSession(session, s);
@@ -71,4 +74,22 @@ test("studio session rejects malformed json and out-of-range values are clamped"
   assert.equal(clean.mode, "import");
   assert.equal(clean.prompt.length, 500);
   assert.deepEqual(clean.template, { mode: "lane", lanes: 4, noteStyle: "mixed", difficulty: 12 });
+});
+
+test("studio session keeps 14-line custom lyrics and withGame=false without silent truncation", () => {
+  const lines14 = Array.from({ length: 14 }, (_, i) => `第 ${i + 1} 句月光`).join("\n");
+  const clean = sanitizeSession({
+    mode: "ai",
+    voice: "vocal",
+    withGame: false,
+    lyricMode: "user",
+    customLyrics: lines14,
+    prompt: "雨夜摇滚",
+  });
+  assert.ok(clean);
+  assert.equal(clean.customLyrics, lines14);
+  assert.equal(clean.customLyrics.split("\n").length, 14);
+  assert.equal(clean.withGame, false);
+  // Legacy stored session without withGame defaults to true.
+  assert.equal(sanitizeSession({ mode: "ai", prompt: "a" })?.withGame, true);
 });

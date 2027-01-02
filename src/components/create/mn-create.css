@@ -41,7 +41,7 @@
 .mn-root .opt-pills { display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end }
 .mn-root .opt-pills button { border:1px solid var(--line);background:rgba(255,255,255,.025);color:var(--muted);font-size:10.5px;font-weight:600;border-radius:9px;padding:5px 9px;cursor:pointer;transition:.16s;white-space:nowrap }
 .mn-root .opt-pills button.active { background:rgba(255,200,87,.16);border-color:rgba(255,200,87,.52);color:#ffd98a;box-shadow:0 0 12px rgba(255,200,87,.1) }
-.mn-root input[type=range] { width:132px;accent-color:#ffc857;cursor:pointer }
+.mn-root input[type=range] { all: revert; width:132px;accent-color:#ffc857;cursor:pointer }
 .mn-root .primary-btn { width:100%;min-height:49px;border:0;border-radius:15px;background:var(--grad);color:#13201f;font-weight:900;font-size:14px;line-height:1.2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;box-shadow:0 10px 24px rgba(232,168,59,.28);transition:transform .16s,box-shadow .2s,opacity .2s;padding:8px 14px }
 .mn-root .primary-btn:hover { box-shadow:0 12px 30px rgba(255,200,87,.25) }
 .mn-root .primary-btn:active { transform:scale(.985) }
@@ -92,3 +92,113 @@
 .mn-root .result-more { display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10px;color:var(--muted-2) }
 .mn-root .text-btn { border:0;background:transparent;color:var(--muted);font-size:10.5px;font-weight:600;cursor:pointer;padding:4px }
 .mn-root .text-btn:hover { color:#fff }
+
+/* === Confirmed-lyrics flow, game switch & prompt AI preview (token-backed) === */
+.mn-root .lyrics-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 8px 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  border: 1px solid var(--neon-line, rgba(255,255,255,0.12));
+  background: var(--neon-panel, rgba(255,255,255,0.04));
+  color: var(--neon-muted, #9fb3ba);
+}
+.mn-root .lyrics-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: currentColor;
+}
+.mn-root .lyrics-status-bar.ready {
+  border-color: rgba(94, 234, 212, 0.32);
+  color: var(--neon-cyan, #5eead4);
+}
+.mn-root .lyrics-status-bar.over {
+  border-color: rgba(251, 113, 133, 0.42);
+  color: var(--neon-pink, #fb7185);
+}
+.mn-root .lyrics-count-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+}
+.mn-root .lyrics-count.warn { color: var(--neon-pink, #fb7185); }
+.mn-root .lyrics-count-side { color: var(--neon-muted, #9fb3ba); font-size: 10px; }
+.mn-root .lyrics-tool-btn.accent {
+  border-color: rgba(255, 200, 87, 0.5);
+  color: var(--neon-gold, #ffd98a);
+  background: rgba(255, 200, 87, 0.08);
+}
+.mn-root .lyrics-tool-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.mn-root .result-lyrics-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--neon-muted, #9fb3ba);
+}
+.mn-root .result-more { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+.mn-root .result-more-links { display: flex; gap: 8px; align-items: center; }
+
+.mn-root .game-switch-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0 4px;
+}
+.mn-root .prompt-ai-bar {
+  display: block;
+  margin-top: 0;
+}
+.mn-root .prompt-ai-btn {
+  border: 1px solid rgba(255, 200, 87, 0.38);
+  background: rgba(255, 200, 87, 0.08);
+  color: var(--neon-gold, #ffd98a);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.mn-root .prompt-ai-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.mn-root .prompt-ai-tip { font-size: 10.5px; color: var(--neon-muted, #9fb3ba); }
+.mn-root .prompt-undo-btn {
+  border: 1px solid var(--neon-line, rgba(255,255,255,0.18));
+  background: transparent;
+  color: var(--neon-ink, #f4f7f5);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.mn-root .prompt-ai-preview {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 200, 87, 0.28);
+  background: var(--neon-panel, rgba(255,255,255,0.04));
+}
+.mn-root .prompt-preview-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.mn-root .prompt-preview-head b { font-size: 12.5px; color: var(--neon-gold, #ffd98a); }
+.mn-root .prompt-preview-head p { margin: 3px 0 8px; font-size: 11px; color: var(--neon-muted, #9fb3ba); }
+.mn-root .prompt-preview-close {
+  background: none; border: none; color: var(--neon-muted, #9fb3ba);
+  font-size: 14px; cursor: pointer; padding: 2px 4px;
+}
+.mn-root .prompt-preview-text { font-size: 12px; line-height: 1.7; color: var(--neon-ink, #f4f7f5); margin: 8px 0; }
+.mn-root .prompt-preview-tags { display: flex; flex-wrap: wrap; gap: 6px; font-size: 10.5px; color: var(--neon-cyan, #5eead4); }
+.mn-root .prompt-preview-note { display: block; margin-top: 8px; color: var(--neon-muted, #9fb3ba); font-size: 10.5px; }
+.mn-root .prompt-preview-stale { margin: 6px 0 0; font-size: 10.5px; color: var(--neon-gold, #ffd98a); }
+.mn-root .prompt-preview-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.mn-root .prompt-preview-actions .primary-btn,
+.mn-root .prompt-preview-actions .ghost-btn { min-height: 38px; font-size: 12px; padding: 0 8px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mn-root .toggle-switch,
+  .mn-root .toggle-knob { transition: none; }
+}

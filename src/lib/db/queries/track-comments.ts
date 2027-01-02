@@ -5,6 +5,10 @@ import { tracks } from "../schema/tracks";
 import { users } from "../schema/users";
 import { ensureLocalUser } from "./users";
 import {
+  canReadTrackComments,
+  createCommentPermission,
+} from "@/lib/tracks/visibility-policy";
+import {
   COMMENT_DEFAULT_LIMIT,
   COMMENT_MAX_LIMIT,
   COMMENT_RATE_LIMIT_PER_MINUTE,
@@ -78,9 +82,10 @@ export interface ListTrackCommentsOptions {
 }
 
 /**
- * Lists comments on a `visible` track newest-first (matching HTML `unshift`
- * order). Returns `null` for missing, non-UUID, or hidden tracks so HTTP routes
- * map all three to 404 without leaking hidden track existence.
+ * Lists comments on a track newest-first. `visible` tracks are public; `private`
+ * tracks return their existing comments (or an empty page) to their owner only,
+ * returning `null` for non-owners so HTTP maps to 404 without leaking existence.
+ * `hidden` (moderation) tracks always return `null`.
  */
 export async function listTrackComments(
   trackId: string,
@@ -88,12 +93,12 @@ export async function listTrackComments(
 ): Promise<TrackCommentListPage | null> {
   if (!UUID_RE.test(trackId)) return null;
 
-  const [visibleTrack] = await db
-    .select({ id: tracks.id })
+  const [trackRow] = await db
+    .select({ id: tracks.id, status: tracks.status, userId: tracks.userId })
     .from(tracks)
-    .where(and(eq(tracks.id, trackId), eq(tracks.status, "visible")))
+    .where(eq(tracks.id, trackId))
     .limit(1);
-  if (!visibleTrack) return null;
+  if (!trackRow || !canReadTrackComments(trackRow, opts.viewerId)) return null;
 
   const limit = clampInt(opts.limit, COMMENT_DEFAULT_LIMIT, 1, COMMENT_MAX_LIMIT);
   const offset = clampInt(opts.offset, 0, 0, 1_000_000);
@@ -170,13 +175,23 @@ export async function createTrackComment(input: {
     );
 
     const [trackRow] = await tx
-      .select({ id: tracks.id, status: tracks.status })
+      .select({ id: tracks.id, status: tracks.status, userId: tracks.userId })
       .from(tracks)
       .where(eq(tracks.id, input.trackId))
       .for("update")
       .limit(1);
-    if (!trackRow || trackRow.status !== "visible") {
+    if (!trackRow) {
       throw new TrackCommentError("track_not_found", 404, "Track not found");
+    }
+    const perm = createCommentPermission(trackRow, input.userId);
+    if (!perm.ok) {
+      throw new TrackCommentError(
+        perm.code,
+        perm.httpStatus,
+        perm.code === "track_private"
+          ? "Private tracks do not accept public comments until made public"
+          : "Track not found"
+      );
     }
 
     await ensureLocalUser(input.userId, tx);

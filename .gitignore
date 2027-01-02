@@ -189,3 +189,7 @@ dist
 
 # End of https://www.toptal.com/developers/gitignore/api/nextjs,node,linux
 /generated/prisma
+
+# perf benchmark generated outputs
+/scripts/perf/results/
+/scripts/perf/candidates/

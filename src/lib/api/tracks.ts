@@ -26,13 +26,15 @@ export interface PublishTrackInput {
   audioDurationMs?: number;
   generationJobId?: string;
   /**
-   * Edited lyrics from the result card (`\n`-separated, up to 8 lines). Only for
-   * vocal AI tracks; omit to use the generation job's lyrics. Empty override on
-   * a vocal track rejects with `lyrics_required`.
+   * Legacy optional lyric override. Product flow keeps generated lyrics read-only
+   * (换词走「改词重唱」新任务); server never slices lines.
    */
   lyrics?: string | null;
   lyricEdited?: boolean;
   previewConfirmed?: boolean;
+  /** New tracks default to `'private'` ("未公开"). */
+  visibility?: "private" | "visible";
+  gameEnabled?: boolean;
 }
 
 export interface FetchTracksPageOptions {
@@ -46,6 +48,7 @@ export type TrackWithPlayback = TrackWithLike & {
   coverUrl?: string | null;
   followingAuthor?: boolean;
   reported?: boolean;
+  previewed?: boolean;
 };
 
 export interface TracksPage {
@@ -107,6 +110,79 @@ export async function publishTrack(input: PublishTrackInput): Promise<Track> {
   }
   const body = (await res.json()) as { ok: boolean; track: Track };
   return body.track;
+}
+
+/**
+ * Saves a generation job's track to "我的" as a private track (idempotent per job).
+ * Safe to call on job completion AND again on page recovery — never duplicates.
+ */
+export async function savePrivateGeneratedTrack(input: {
+  jobId: string;
+  title: string;
+  bpm: number;
+  difficulty: number;
+  tags: string[];
+  prompt?: string | null;
+  coverSeed: number;
+  chartSeed: number;
+  templateId: string;
+  audioDurationMs?: number;
+  gameEnabled: boolean;
+}): Promise<Track> {
+  return publishTrack({
+    title: input.title,
+    bpm: input.bpm,
+    difficulty: input.difficulty,
+    tags: input.tags,
+    prompt: input.prompt ?? null,
+    sourceType: "generated",
+    coverSeed: input.coverSeed,
+    chartSeed: input.chartSeed,
+    templateId: input.templateId,
+    generationJobId: input.jobId,
+    audioDurationMs: input.audioDurationMs,
+    gameEnabled: input.gameEnabled,
+    visibility: "private",
+  });
+}
+
+/** Owner-only title/visibility update. Rejects with Error(code) (`preview_required`, `track_moderated`, etc.). */
+export async function updateTrack(
+  trackId: string,
+  patch: { title?: string; visibility?: "private" | "visible" }
+): Promise<TrackWithPlayback> {
+  const res = await request(`/api/tracks/${encodeURIComponent(trackId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  const body = (await res.json().catch(() => null)) as
+    | { ok?: boolean; track?: TrackWithPlayback; error?: string }
+    | null;
+  if (!res.ok || !body?.track) {
+    throw new Error(body?.error ?? "track_update_failed");
+  }
+  return { ...body.track, previewed: body.track.previewed ?? Boolean(body.track.previewedAt) };
+}
+
+/**
+ * Marks a track as previewed by its owner (persists `previewed_at`, idempotent).
+ * Call when listening/audition playback actually starts or entering gameplay from
+ * result card / player.
+ */
+export async function markTrackPreviewed(
+  trackId: string
+): Promise<{ previewed: boolean; previewedAt: string | null }> {
+  const res = await request(`/api/tracks/${encodeURIComponent(trackId)}/preview`, {
+    method: "POST",
+  });
+  const body = (await res.json().catch(() => null)) as
+    | { ok?: boolean; previewed?: boolean; previewedAt?: string | null; error?: string }
+    | null;
+  if (!res.ok || !body?.ok) {
+    throw new Error(body?.error ?? "preview_failed");
+  }
+  return { previewed: true, previewedAt: body.previewedAt ?? null };
 }
 
 export async function toggleLike(trackId: string): Promise<{ liked: boolean; likesCount: number }> {

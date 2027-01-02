@@ -41,6 +41,7 @@ test("parseFeedQuery reads valid filter params and trims the keyword", () => {
   assert.deepEqual(parsed, {
     ok: true,
     query: {
+      ...DEFAULT_FILTERS,
       sort: "hot",
       mode: "ring",
       difficulty: "mid",
@@ -90,6 +91,7 @@ test("feedQueryString omits defaults and round-trips through parseFeedQuery", ()
   assert.equal(feedQueryString(), "");
   assert.equal(feedQueryString(DEFAULT_FILTERS), "");
   const filters: FeedFilters = {
+    ...DEFAULT_FILTERS,
     sort: "hot",
     mode: "trackless",
     difficulty: "low",
@@ -155,6 +157,11 @@ function track(overrides: Partial<TrackWithLike>): TrackWithLike {
     status: "visible",
     hiddenAt: null,
     hiddenReason: null,
+    gameEnabled: true,
+    previewedAt: null,
+    genres: [],
+    moods: [],
+    lyricConfirmed: false,
     createdAt: now,
     liked: false,
     ...overrides,

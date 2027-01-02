@@ -26,3 +26,7 @@
 .mn-root .me-hidden { opacity:.78;border-style:dashed }
 .mn-root .me-empty { padding:30px 16px;text-align:center;border:1px dashed rgba(255,255,255,.13);border-radius:18px;color:var(--muted);font-size:12px;line-height:1.8 }
 .mn-root .me-empty .primary-btn { width:auto;display:inline-flex;flex-direction:row;margin-top:8px;padding:0 18px;min-height:38px;font-size:12px }
+
+.mn-root .me-actions .mini-btn { white-space:nowrap;justify-content:center }
+.mn-root .me-info .meta .badge { background:none }
+

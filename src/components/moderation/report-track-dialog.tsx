@@ -23,20 +23,22 @@ const REPORT_REASON_VALUES: ReportReason[] = [
 ];
 
 interface ReportTrackDialogProps {
-  track: Pick<DemoTrack, "id" | "title" | "coverSeed"> | null;
+  track: Pick<DemoTrack, "id" | "title" | "coverSeed" | "mark"> | null;
   alreadyReported?: boolean;
+  demoMode?: boolean;
   onClose: () => void;
   onReported: (trackId: string) => void;
 }
 
 /** Exact Demo #report-layer bottom sheet, connected to the real report API. */
-export function ReportTrackDialog({ track, alreadyReported, onClose, onReported }: ReportTrackDialogProps) {
+export function ReportTrackDialog({ track, alreadyReported, demoMode = false, onClose, onReported }: ReportTrackDialogProps) {
   if (!track) return null;
   return (
     <ReportSheetInner
       key={track.id}
       track={track}
       alreadyReported={alreadyReported}
+      demoMode={demoMode}
       onClose={onClose}
       onReported={onReported}
     />
@@ -46,11 +48,13 @@ export function ReportTrackDialog({ track, alreadyReported, onClose, onReported 
 function ReportSheetInner({
   track,
   alreadyReported,
+  demoMode,
   onClose,
   onReported,
 }: {
-  track: Pick<DemoTrack, "id" | "title" | "coverSeed">;
+  track: Pick<DemoTrack, "id" | "title" | "coverSeed" | "mark">;
   alreadyReported?: boolean;
+  demoMode: boolean;
   onClose: () => void;
   onReported: (trackId: string) => void;
 }) {
@@ -59,7 +63,8 @@ function ReportSheetInner({
   const [reason, setReason] = useState<ReportReason | "">("");
   const [detail, setDetail] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const { cv, mark } = coverVariant(track.coverSeed);
+  const { cv, mark: defaultMark } = coverVariant(track.coverSeed);
+  const mark = track.mark || defaultMark;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -78,6 +83,12 @@ function ReportSheetInner({
     if (alreadyReported) {
       onClose();
       showDemoToast(t("feed.alreadyReported"));
+      return;
+    }
+    if (demoMode) {
+      onReported(track.id);
+      onClose();
+      showDemoToast(t("feed.reportSubmitted"));
       return;
     }
     if (!user) {

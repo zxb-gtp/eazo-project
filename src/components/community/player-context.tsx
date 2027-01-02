@@ -5,11 +5,17 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { useEazo } from "@eazo/sdk/react";
 import { auth } from "@eazo/sdk";
-import { createTrackComment, fetchMyFollows, fetchTrackComments, setTrackFollow, toggleLike } from "@/lib/api/tracks";
+import { createTrackComment, fetchMyFollows, fetchTrackComments, markTrackPreviewed, setTrackFollow, toggleLike } from "@/lib/api/tracks";
 import type { DemoTrack } from "@/lib/tracks/demo-track";
 import { applyLikeToDemoTrack } from "@/lib/tracks/demo-track";
-import type { PlayerComment } from "@/lib/tracks/player-model";
+import {
+  playerCommentCount,
+  seedComments,
+  PLAYER_DEMO_USER,
+  type PlayerComment,
+} from "@/lib/tracks/player-model";
 import type { TrackCommentItem } from "@/lib/tracks/social";
+import { buildPlayPreviewUrl, isCustomTrackId, patchDemoTrack } from "@/lib/create/preview-demo-store";
 import { showDemoToast } from "@/components/layout/demo-toast";
 import { ReportTrackDialog } from "@/components/moderation/report-track-dialog";
 import { PlayerOverlay } from "./player-overlay";
@@ -20,6 +26,8 @@ export interface OpenPlayerOptions {
   /** Ordered queue the player pages through (filtered feed list, or my visible tracks). */
   pool?: DemoTrack[];
   source?: PlayerQueueSource;
+  /** Start real audio playback as soon as the track's source loads (e.g. from "试听"). */
+  autoplay?: boolean;
 }
 
 interface PlayerSession {
@@ -29,6 +37,7 @@ interface PlayerSession {
   queue: DemoTrack[];
   index: number;
   source: PlayerQueueSource;
+  autoplay?: boolean;
 }
 
 /** Idempotent like update across the open player session's current track and queue. */
@@ -83,8 +92,8 @@ export function emitPreviewEvent(type: "mn:player-toggle-preview" | "mn:player-s
 }
 
 /** Provides the Demo #player-layer + persistent bottom-nav player-mode + #comment-layer state machine. */
-export function PlayerProvider({ children }: { children: ReactNode }) {
-  const { t } = useTranslation();
+export function PlayerProvider({ children, demoMode = false }: { children: ReactNode; demoMode?: boolean }) {
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const pathname = usePathname() || "/";
   const user = useEazo((s) => s.auth.user);
@@ -100,6 +109,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [reportTarget, setReportTarget] = useState<DemoTrack | null>(null);
   const [reportedIds, setReportedIds] = useState<Set<string>>(() => new Set());
   const [followedAuthorIds, setFollowedAuthorIds] = useState<Set<string>>(() => new Set());
+  const [demoComments, setDemoComments] = useState<Record<string, PlayerComment[]>>({});
+  const [demoFollowedArtists, setDemoFollowedArtists] = useState<Set<string>>(() => new Set());
+  const demoSeedsRef = useRef<Map<string, PlayerComment[]>>(new Map());
 
   const openSeq = useRef(0);
   const activeKeyRef = useRef(0);
@@ -147,7 +159,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       openSeq.current += 1;
       activeKeyRef.current = openSeq.current;
       originPathRef.current = pathname;
-      setSession({ track, key: openSeq.current, queue, index, source });
+      setSession({
+        track,
+        key: openSeq.current,
+        queue,
+        index,
+        source,
+        autoplay: Boolean(opts?.autoplay),
+      });
       setIsOpen(true);
       setPlayerPlaying(false);
     },
@@ -266,6 +285,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   );
 
   function handleLikeToggle(track: DemoTrack, nextLiked: boolean) {
+    if (demoMode) {
+      setLikedIds((prev) => {
+        if (prev.has(track.id) === nextLiked) return prev;
+        const next = new Set(prev);
+        if (nextLiked) next.add(track.id);
+        else next.delete(track.id);
+        return next;
+      });
+      setSession((prev) => applySessionLike(prev, track.id, nextLiked));
+      window.dispatchEvent(
+        new CustomEvent("mn:track-like", { detail: { id: track.id, liked: nextLiked } })
+      );
+      return;
+    }
     if (!user) {
       showDemoToast(t("player.likeSignInToast"));
       void auth.login().catch(() => undefined);
@@ -315,6 +348,25 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Player's own internal nav requests: 'game' opens rhythm stage over player (Demo openGameFromPlayer).
   function handlePlayerOpenGame(track: DemoTrack) {
     if (!track || track.status === "hidden") return;
+    if (track.gameEnabled === false) {
+      emitPreviewEvent("mn:player-toggle-preview");
+      return;
+    }
+    if (demoMode) {
+      patchDemoTrack(track.id, { previewed: true });
+      closeComments(true);
+      emitPreviewEvent("mn:player-stop-preview");
+      setPlayerPlaying(false);
+      if (isCustomTrackId(track.id)) {
+        router.push(buildPlayPreviewUrl(track));
+      } else {
+        router.push(`/play/${encodeURIComponent(track.id)}`);
+      }
+      return;
+    }
+    if (user && track.userId === user.id) {
+      void markTrackPreviewed(track.id).catch(() => undefined);
+    }
     closeComments(true);
     emitPreviewEvent("mn:player-stop-preview");
     setPlayerPlaying(false);
@@ -352,7 +404,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   // Load real comments per current track; failures/non-UUID sample ids yield an empty list, never seed comments.
-  const activeTrackId = isOpen && session ? session.track.id : null;
+  const activeTrackId = !demoMode && isOpen && session && session.track.status !== "private" ? session.track.id : null;
   const commentsMapRef = useRef(commentsMap);
   useEffect(() => {
     commentsMapRef.current = commentsMap;
@@ -381,14 +433,38 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   function handleOpenComments() {
     if (!session || !isOpen) return;
+    if (session.track.status === "private") {
+      showDemoToast(t("player.privateCommentToast"));
+      return;
+    }
     setCommentsEpoch((n) => n + 1);
     setCommentsOpen(true);
   }
 
   async function handleSubmitComment(rawText: string): Promise<boolean> {
     if (!session) return false;
+    if (session.track.status === "private") {
+      showDemoToast(t("player.privateCommentToast"));
+      return false;
+    }
     const text = String(rawText || "").trim().slice(0, 200);
     if (!text) return false;
+    if (demoMode) {
+      const track = session.track;
+      const comment: PlayerComment = {
+        user: PLAYER_DEMO_USER,
+        text,
+        time: t("player.timeAgoNow"),
+        likes: 0,
+        mine: true,
+      };
+      setDemoComments((prev) => ({
+        ...prev,
+        [track.id]: [comment, ...(prev[track.id] ?? [])],
+      }));
+      showDemoToast(t("player.commentPosted"));
+      return true;
+    }
     if (!user) {
       showDemoToast(t("player.commentSignInToast"));
       void auth.login().catch(() => undefined);
@@ -420,17 +496,48 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }
 
   const getComments = useCallback(
-    (track: DemoTrack): readonly PlayerComment[] => commentsMap[track.id] ?? [],
-    [commentsMap]
+    (track: DemoTrack): readonly PlayerComment[] => {
+      if (demoMode) {
+        if (!track || track.status === "private") return [];
+        const lang = i18n.resolvedLanguage || i18n.language || "zh-CN";
+        const key = `${lang}:${track.id}:${track.audioSource}:${track.bpm}:${track.difficulty}:${track.mode}:${track.noteStyle}:${track.gameEnabled === false ? 0 : 1}:${track.hasVocals ? 1 : 0}:${(track.tags || []).join(",")}`;
+        let seeds = demoSeedsRef.current.get(key);
+        if (!seeds) {
+          seeds = seedComments(t, track);
+          demoSeedsRef.current.set(key, seeds);
+        }
+        const mine = demoComments[track.id] || [];
+        return mine.length ? [...mine, ...seeds] : seeds;
+      }
+      return commentsMap[track.id] ?? [];
+    },
+    [demoMode, demoComments, commentsMap, t, i18n]
   );
 
   const getCommentTotal = useCallback(
-    (track: DemoTrack): number => commentTotals[track.id] ?? (commentsMap[track.id]?.length || 0),
-    [commentTotals, commentsMap]
+    (track: DemoTrack): number => {
+      if (demoMode) {
+        if (!track || track.status === "private") return 0;
+        return playerCommentCount(track, getComments(track));
+      }
+      return commentTotals[track.id] ?? (commentsMap[track.id]?.length || 0);
+    },
+    [demoMode, getComments, commentTotals, commentsMap]
   );
 
   async function handleToggleFollowAuthor(): Promise<boolean> {
     if (!session) return false;
+    if (demoMode) {
+      const artist = session.track.artist;
+      if (!artist || artist === PLAYER_DEMO_USER) return false;
+      setDemoFollowedArtists((prev) => {
+        const next = new Set(prev);
+        if (next.has(artist)) next.delete(artist);
+        else next.add(artist);
+        return next;
+      });
+      return true;
+    }
     if (!user) {
       showDemoToast(t("player.followSignInToast"));
       void auth.login().catch(() => undefined);
@@ -471,13 +578,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const next = session.queue[targetIndex];
     if (!next || next.status === "hidden") return;
     closeComments(true);
-    setSession({ ...session, track: next, index: targetIndex });
+    setSession({ ...session, track: next, index: targetIndex, autoplay: true });
     setPlayerPlaying(false);
   }
 
   const currentComments = session ? getComments(session.track) : [];
   const currentCommentTotal = session ? getCommentTotal(session.track) : 0;
-  const currentFollowed = Boolean(user && session?.track.userId && followedAuthorIds.has(session.track.userId));
+  const currentFollowed = demoMode
+    ? Boolean(session && demoFollowedArtists.has(session.track.artist))
+    : Boolean(user && session?.track.userId && followedAuthorIds.has(session.track.userId));
 
   const value = useMemo<PlayerContextValue>(
     () => ({
@@ -500,10 +609,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           key={session.key}
           sessionKey={session.key}
           track={session.track}
+          autoPlay={Boolean(session.autoplay)}
+          playing={playerPlaying}
+          viewerUserId={user?.id ?? null}
           liked={likedIds.has(session.track.id)}
           isOpen={isOpen}
           suspended={isSuspended}
           followed={currentFollowed}
+          demoMode={demoMode}
           comments={currentComments}
           commentTotal={currentCommentTotal}
           getCommentTotal={getCommentTotal}
@@ -531,6 +644,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       <ReportTrackDialog
         track={reportTarget}
         alreadyReported={reportTarget ? reportedIds.has(reportTarget.id) : false}
+        demoMode={demoMode}
         onClose={() => setReportTarget(null)}
         onReported={(id) => {
           setReportedIds((prev) => new Set(prev).add(id));

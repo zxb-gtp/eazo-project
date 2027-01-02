@@ -4,15 +4,17 @@ import { Fragment, useState, type MouseEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useEazo } from "@eazo/sdk/react";
 import type { DemoTrack } from "@/lib/tracks/demo-track";
+import { showDemoToast } from "@/components/layout/demo-toast";
 import { coverVariant, formatNum } from "@/lib/ui/demo-format";
 import {
   commentAvatarText,
-  playerCredits,
   playerCounts,
+  playerCredits,
   playerReplies,
+  playerSlides,
   playerSourceShort,
+  PLAYER_DEMO_USER,
   type PlayerComment,
-  type PlayerSlide,
 } from "@/lib/tracks/player-model";
 import {
   PlayerCommentIcon,
@@ -23,8 +25,10 @@ import {
 
 interface PlayerDetailContentProps {
   track: DemoTrack;
+  playing?: boolean;
   liked: boolean;
   followed: boolean;
+  demoMode?: boolean;
   comments: readonly PlayerComment[];
   commentTotal?: number;
   fillRef: RefObject<HTMLElement | null>;
@@ -39,40 +43,16 @@ interface PlayerDetailContentProps {
   onSeek: (e: MouseEvent<HTMLButtonElement>) => void;
 }
 
-/** Real card slides only: real lyrics lines when present, otherwise real prompt/title/BPM metadata — never invented lyric verses. */
-export function buildRealPlayerSlides(track: DemoTrack): PlayerSlide[] {
-  const rawTag = (track.tags || [])[0];
-  const hashtag = rawTag ? (String(rawTag).startsWith("#") ? String(rawTag) : `#${rawTag}`) : "";
-  const slides: PlayerSlide[] = [];
-  if (track.hasVocals && track.lyrics && track.lyrics.length) {
-    const lines = track.lyrics.map((l) => l.text).filter(Boolean);
-    for (let i = 0; i < lines.length; i += 2) {
-      slides.push({ lines: lines.slice(i, i + 2), hashtag });
-    }
-    if (slides.length) return slides;
-  }
-  const prompt = String(track.prompt || "").trim();
-  if (prompt) {
-    const short = prompt.slice(0, 44);
-    const half = short.length > 16 ? Math.ceil(short.length / 2) : short.length;
-    const firstLine = short.slice(0, half).trim();
-    const secondLine = short.slice(half).trim();
-    slides.push({ lines: secondLine ? [firstLine, secondLine] : [firstLine], hashtag });
-  } else {
-    slides.push({ lines: [track.title], hashtag });
-  }
-  slides.push({ lines: [track.title, `BPM ${track.bpm}`], hashtag });
-  return slides;
-}
-
 /** Exact Demo renderPlayer() body inside #player-content (remounted per track.id like Demo innerHTML render). */
 // Stable reference keeps React from clobbering rAF-updated aria-valuenow on re-renders.
 const PROGRESS_BAR_ARIA = { "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": 0 } as const;
 
 export function PlayerDetailContent({
   track,
+  playing = false,
   liked,
   followed,
+  demoMode = false,
   comments,
   commentTotal,
   fillRef,
@@ -90,13 +70,18 @@ export function PlayerDetailContent({
   const user = useEazo((s) => s.auth.user);
   const [slide, setSlide] = useState(0);
   const [repliesOpen, setRepliesOpen] = useState(false);
-  const { cv, mark } = coverVariant(track.coverSeed);
-  const slides = buildRealPlayerSlides(track);
+  const { cv, mark: defaultMark } = coverVariant(track.coverSeed);
+  const mark = track.mark || defaultMark;
+  const slides = playerSlides(t, track);
   const replies = playerReplies(comments);
   const credits = playerCredits(t, track);
-  const { likeCount } = playerCounts(track, liked);
+  const { likeCount, shareCount } = playerCounts(track, liked);
   const commentCount = commentTotal ?? comments.length;
-  const isSelf = Boolean(user?.id && track.userId && user.id === track.userId);
+  const isSelf = demoMode
+    ? track.artist === PLAYER_DEMO_USER
+    : Boolean(user?.id && track.userId && user.id === track.userId);
+  const isPrivate = track.status === "private";
+  const hasGame = track.gameEnabled !== false;
   const followBtnActive = isSelf || followed;
   const currentSlide = slides[Math.min(slide, slides.length - 1)] || { lines: [], hashtag: "" };
 
@@ -175,11 +160,26 @@ export function PlayerDetailContent({
               className="player-replies-btn"
               id="player-replies-btn"
               type="button"
-              onClick={() => setRepliesOpen((v) => !v)}
+              data-el="player-replies-btn"
+              onClick={() => {
+                if (isPrivate) {
+                  showDemoToast(t("player.privateReplyToast"));
+                  return;
+                }
+                setRepliesOpen((v) => !v);
+              }}
             >
-              {repliesOpen
-                ? t("player.backToLyrics")
-                : t("player.viewReplies", { count: replies.length })}{" "}<span>›</span>
+              {isPrivate
+                ? t("player.privateRepliesLabel")
+                : repliesOpen
+                  ? t("player.backToLyrics")
+                  : t("player.viewReplies", { count: replies.length })}
+              {!isPrivate ? (
+                <>
+                  {" "}
+                  <span>›</span>
+                </>
+              ) : null}
             </button>
             <div className="player-dots" id="player-dots" role="tablist" aria-label={t("player.cardDotsAria")}>
               {slides.map((_, i) => (
@@ -214,7 +214,13 @@ export function PlayerDetailContent({
           <div className="player-chips">
             <span className="player-chip">{playerSourceShort(t, track)}</span>
             <span className="player-chip">{t("player.bpmChip", { bpm: track.bpm })}</span>
-            <span className="player-chip">{t("player.diffChip", { difficulty: track.difficulty })}</span>
+            <span className="player-chip">
+              {!hasGame
+                ? t("player.pureChip")
+                : isPrivate
+                  ? t("player.privateChip")
+                  : t("player.diffChip", { difficulty: track.difficulty })}
+            </span>
           </div>
         </div>
         <div className="player-artist-row">
@@ -260,12 +266,17 @@ export function PlayerDetailContent({
             aria-label={t("player.shareAria")}
             onClick={onShare}
           >
+            <span>{formatNum(shareCount)}</span>
             <PlayerShareIcon />
           </button>
         </div>
         <div className="player-action-btns">
-          <button className="player-listen-btn" id="player-listen-btn" type="button" onClick={onListen}>
-            {t("player.listenFree")}
+          <button className="player-listen-btn" id="player-listen-btn" type="button" data-el="player-listen-btn" onClick={onListen}>
+            {!hasGame
+              ? playing
+                ? t("player.pauseAction")
+                : t("player.listenAction")
+              : t("player.listenFree")}
           </button>
           <button
             className="player-more-btn"
@@ -293,8 +304,12 @@ export function PlayerDetailContent({
           <span className="player-progress-rail"><i id="player-progress-fill" ref={fillRef}></i></span>
           <span className="player-progress-knob" id="player-progress-knob" ref={knobRef}></span>
         </button>
-        <button className="player-listen-link" id="player-listen-link" type="button" onClick={onListen}>
-          {t("player.listenLink")}
+        <button className="player-listen-link" id="player-listen-link" type="button" data-el="player-listen-link" onClick={onListen}>
+          {!hasGame
+            ? playing
+              ? t("player.listenLinkPlayingPure")
+              : t("player.listenLinkPure")
+            : t("player.listenLink")}
         </button>
       </div>
     </>

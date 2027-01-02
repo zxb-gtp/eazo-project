@@ -14,10 +14,11 @@ interface StartOverlayProps {
   hidden: boolean;
   track: DemoTrack;
   keyCodes: string[];
+  demoSynth?: boolean;
   onStart: () => void;
 }
 
-export function StartOverlay({ hidden, track, keyCodes, onStart }: StartOverlayProps) {
+export function StartOverlay({ hidden, track, keyCodes, demoSynth = false, onStart }: StartOverlayProps) {
   const { t } = useTranslation();
   const isLane = track.mode === "lane";
   const lanes = track.lanes || 4;
@@ -39,7 +40,7 @@ export function StartOverlay({ hidden, track, keyCodes, onStart }: StartOverlayP
     <div className="game-overlay" id="game-start-overlay" hidden={hidden} data-el="ready-overlay">
       <div id="game-start-content" style={{ width: "100%", display: "flex", justifyContent: "center" }}>
         <div className="game-start-card">
-          <TrackCover coverSeed={track.coverSeed} chartSeed={track.chartSeed} coverUrl={track.coverUrl} className="game-start-cover" />
+          <TrackCover coverSeed={track.coverSeed} chartSeed={track.chartSeed} mark={track.mark} coverUrl={track.coverUrl} className="game-start-cover" />
           <div className="badge-row" style={{ justifyContent: "center" }}>
             <SourceBadge audioSource={track.audioSource} />
             {track.hasVocals ? <span className="badge local">{t("game.vocalsBadgeSource", { source: lyricSourceLabel(t, track) })}</span> : null}
@@ -71,9 +72,9 @@ export function StartOverlay({ hidden, track, keyCodes, onStart }: StartOverlayP
             onClick={onStart}
           >
             <span>{t("game.startBtn")}</span>
-            <span className="btn-sub">{t("game.startSubNote")}</span>
+            <span className="btn-sub">{t(demoSynth ? "game.startSubNoteDemo" : "game.startSubNote")}</span>
           </button>
-          <p className="demo-note">{t("game.startNote")}</p>
+          <p className="demo-note">{t(demoSynth ? "game.startNoteDemo" : "game.startNote")}</p>
         </div>
       </div>
     </div>

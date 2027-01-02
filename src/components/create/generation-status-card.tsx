@@ -18,6 +18,7 @@ export interface ActiveGenerationView {
   hasVocals?: boolean;
   lyricSource?: "user" | "ai" | null;
   lyricLines?: string[] | null;
+  gameEnabled?: boolean;
 }
 
 interface GenerationStatusCardProps {
@@ -42,19 +43,36 @@ export function GenerationStatusCard({ gen, onCancel, onFallback }: GenerationSt
   const isAi = gen.mode === "ai";
   const isLocal = gen.mode === "local";
   const withLyrics = isAi && Boolean(gen.hasVocals);
+  const hasGame = gen.gameEnabled !== false;
+  const lineCount = gen.lyricLines?.length ?? 0;
   const stepLabels = isAi
     ? withLyrics
       ? [
           t("create.genStepsVocal1"),
-          gen.lyricSource === "user" ? t("create.genStepsVocal2User") : t("create.genStepsVocal2Ai"),
+          t("create.genStepsVocal2User", { n: lineCount }),
           t("create.genStepsVocal3"),
           t("create.genStepsVocal4"),
-          t("create.genStepsVocal5"),
+          t(hasGame ? "create.genStepsVocal5" : "create.genStepsVocal5Pure"),
         ]
-      : [t("create.genStepsAi1"), t("create.genStepsAi2"), t("create.genStepsAi3"), t("create.genStepsAi4")]
+      : [
+          t("create.genStepsAi1"),
+          t("create.genStepsAi2"),
+          t("create.genStepsAi3"),
+          t(hasGame ? "create.genStepsAi4" : "create.genStepsAi4Pure"),
+        ]
     : isLocal
-      ? [t("create.genStepsLocal1"), t("create.genStepsLocal2"), t("create.genStepsLocal3"), t("create.genStepsLocal4")]
-      : [t("create.genStepsImport1"), t("create.genStepsImport2"), t("create.genStepsImport3"), t("create.genStepsImport4")];
+      ? [
+          t("create.genStepsLocal1"),
+          t("create.genStepsLocal2"),
+          t(hasGame ? "create.genStepsLocal3" : "create.genStepsLocal3Pure"),
+          t("create.genStepsLocal4"),
+        ]
+      : [
+          t("create.genStepsImport1"),
+          t("create.genStepsImport2"),
+          t(hasGame ? "create.genStepsImport3" : "create.genStepsImport3Pure"),
+          t("create.genStepsImport4"),
+        ];
 
   const titleText = isAi
     ? withLyrics
@@ -65,9 +83,7 @@ export function GenerationStatusCard({ gen, onCancel, onFallback }: GenerationSt
       : t("create.genTitleImport");
   const noteText = isAi
     ? withLyrics
-      ? gen.lyricSource === "user"
-        ? t("create.genNoteVocalUser")
-        : t("create.genNoteVocalAi")
+      ? t("create.genNoteVocalUser", { n: lineCount })
       : t("create.genNoteAi")
     : t("create.genNoteOther");
   const promptLine = isImport(gen.mode) ? gen.fileName || gen.prompt : gen.prompt;

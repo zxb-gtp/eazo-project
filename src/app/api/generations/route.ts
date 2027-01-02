@@ -6,12 +6,14 @@ import {
   runThrottledGenerationSweep,
 } from "@/lib/music/generation-runtime";
 import { GenerationServiceError } from "@/lib/music/generation-service";
-import { CUSTOM_LYRICS_MAX_INPUT_CHARS } from "@/lib/music/user-lyrics";
-
 const createGenerationSchema = z.object({
   prompt: z.string().trim().min(1).max(500),
   makeInstrumental: z.boolean().default(true),
-  customLyrics: z.string().max(CUSTOM_LYRICS_MAX_INPUT_CHARS).optional(),
+  // Budget enforcement (32 lines / 1000 chars) lives in GenerationService so callers
+  // receive specific `custom_lyrics_*` codes rather than a generic zod error.
+  customLyrics: z.string().max(20_000).optional(),
+  lyricSource: z.enum(["user", "ai"]).optional(),
+  requireConfirmedLyrics: z.boolean().optional(),
   clientRequestId: z.string().trim().min(8).max(128).optional(),
 });
 
@@ -41,6 +43,8 @@ export async function POST(request: NextRequest) {
       prompt: parsed.data.prompt,
       makeInstrumental: parsed.data.makeInstrumental,
       customLyrics: parsed.data.customLyrics,
+      lyricSource: parsed.data.lyricSource,
+      requireConfirmedLyrics: parsed.data.requireConfirmedLyrics,
       clientRequestId: parsed.data.clientRequestId,
     });
     // Fallback for hosts without sub-daily cron: advance active jobs off the

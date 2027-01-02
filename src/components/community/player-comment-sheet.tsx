@@ -11,12 +11,14 @@ interface PlayerCommentSheetProps {
   openEpoch: number;
   comments: readonly PlayerComment[];
   commentCount: number;
+  demoMode?: boolean;
+  isPrivate?: boolean;
   onClose: () => void;
   onSubmit: (text: string) => Promise<boolean>;
 }
 
 /** Exact Demo #comment-layer half-screen bottom sheet (lines 889-904 + 1517-1574). */
-export function PlayerCommentSheet({ open, openEpoch, comments, commentCount, onClose, onSubmit }: PlayerCommentSheetProps) {
+export function PlayerCommentSheet({ open, openEpoch, comments, commentCount, demoMode = false, isPrivate = false, onClose, onSubmit }: PlayerCommentSheetProps) {
   const { t } = useTranslation();
   // Derived reset: each openComments increments openEpoch, so draft reads as '' until user types again.
   const draftKey = open ? `open-${openEpoch}` : "closed";
@@ -84,7 +86,13 @@ export function PlayerCommentSheet({ open, openEpoch, comments, commentCount, on
                   </div>
                 </div>
               ))}
-              <p className="comment-list-note">{t("player.commentFootNote")}</p>
+              <p className="comment-list-note">
+                {demoMode
+                  ? isPrivate
+                    ? t("player.commentFootNotePrivate")
+                    : t("player.commentFootNoteDemo")
+                  : t("player.commentFootNote")}
+              </p>
             </>
           ) : null}
         </div>

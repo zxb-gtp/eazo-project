@@ -9,6 +9,16 @@ import type {
   RangeKey,
   SortKey,
 } from "./filter-tracks";
+import {
+  GENRE_FILTER_VALUES,
+  MOOD_FILTER_VALUES,
+  PLAY_FILTER_VALUES,
+  VOCAL_FILTER_VALUES,
+  type GenreFilter,
+  type MoodFilter,
+  type PlayFilter,
+  type VocalFilter,
+} from "@/lib/tracks/genre-mood";
 
 export const FEED_DEFAULT_LIMIT = 50;
 export const FEED_MAX_LIMIT = 100;
@@ -17,6 +27,10 @@ export const FEED_KEYWORD_MAX_LENGTH = 100;
 export const SORT_KEYS: readonly SortKey[] = ["latest", "hot"];
 export const MODE_FILTERS: readonly ModeFilter[] = ["all", "lane", "trackless", "ring"];
 export const RANGE_KEYS: readonly RangeKey[] = ["all", "low", "mid", "high"];
+export const GENRE_FILTERS: readonly GenreFilter[] = ["all", ...GENRE_FILTER_VALUES];
+export const VOCAL_FILTERS: readonly VocalFilter[] = ["all", ...VOCAL_FILTER_VALUES];
+export const MOOD_FILTERS: readonly MoodFilter[] = ["all", ...MOOD_FILTER_VALUES];
+export const PLAY_FILTERS: readonly PlayFilter[] = ["all", ...PLAY_FILTER_VALUES];
 
 export interface FeedQuery extends FeedFilters {
   limit: number;
@@ -32,6 +46,10 @@ export type FeedQueryParseResult =
         | "invalid_mode"
         | "invalid_difficulty"
         | "invalid_bpm"
+        | "invalid_genre"
+        | "invalid_vocals"
+        | "invalid_mood"
+        | "invalid_play"
         | "keyword_too_long"
         | "invalid_cursor";
     };
@@ -122,6 +140,14 @@ export function parseFeedQuery(params: URLSearchParams): FeedQueryParseResult {
   if (difficulty === null) return { ok: false, error: "invalid_difficulty" };
   const bpm = parseEnum(params.get("bpm"), RANGE_KEYS, "all");
   if (bpm === null) return { ok: false, error: "invalid_bpm" };
+  const genre = parseEnum(params.get("genre"), GENRE_FILTERS, "all");
+  if (genre === null) return { ok: false, error: "invalid_genre" };
+  const vocals = parseEnum(params.get("vocals"), VOCAL_FILTERS, "all");
+  if (vocals === null) return { ok: false, error: "invalid_vocals" };
+  const mood = parseEnum(params.get("mood"), MOOD_FILTERS, "all");
+  if (mood === null) return { ok: false, error: "invalid_mood" };
+  const play = parseEnum(params.get("play"), PLAY_FILTERS, "all");
+  if (play === null) return { ok: false, error: "invalid_play" };
 
   const keyword = (params.get("q") ?? "").trim();
   if (keyword.length > FEED_KEYWORD_MAX_LENGTH) {
@@ -140,6 +166,10 @@ export function parseFeedQuery(params: URLSearchParams): FeedQueryParseResult {
       mode,
       difficulty,
       bpm,
+      genre,
+      vocals,
+      mood,
+      play,
       keyword,
       limit: clampFeedLimit(params.get("limit")),
       cursor: rawCursor || null,
@@ -163,6 +193,10 @@ export function feedQueryString(
     params.set("difficulty", filters.difficulty);
   }
   if (filters.bpm && filters.bpm !== "all") params.set("bpm", filters.bpm);
+  if (filters.genre && filters.genre !== "all") params.set("genre", filters.genre);
+  if (filters.vocals && filters.vocals !== "all") params.set("vocals", filters.vocals);
+  if (filters.mood && filters.mood !== "all") params.set("mood", filters.mood);
+  if (filters.play && filters.play !== "all") params.set("play", filters.play);
   const keyword = filters.keyword?.trim();
   if (keyword) params.set("q", keyword);
   if (limit !== undefined) params.set("limit", String(clampFeedLimit(limit)));

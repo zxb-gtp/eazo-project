@@ -13,13 +13,20 @@ export type LyricMode = "ai" | "user";
 export type DraftResult = DemoTrack & {
   published: boolean;
   publishedTrackId?: string | null;
+  /** Server track id once the draft is saved privately into "我的" (immediately on generation). */
+  privateTrackId?: string | null;
+  gameEnabled?: boolean;
   generationJobId?: string | null;
   previewed?: boolean;
+  /** Reference quirk: playing the rhythm game from the result card sets previewed but does not
+   * re-render the result summary, so the pre-preview note stays visible after returning. */
+  summaryStaleAfterGame?: boolean;
 };
 
 export interface StudioSession {
   mode: StudioMode;
   voice: StudioVoice;
+  withGame?: boolean;
   lyricMode?: LyricMode;
   customLyrics?: string;
   prompt: string;
@@ -29,6 +36,8 @@ export interface StudioSession {
   draft: DraftResult | null;
   activeJobId: string | null;
   clientRequestId: string | null;
+  /** Demo-only remaining AI quota (mirrors the single-page Demo's in-memory state.quota across tab switches). */
+  demoQuotaRemaining?: number;
 }
 
 export const STUDIO_SESSION_KEY = "mn:studio-session:v1";
@@ -50,6 +59,9 @@ export function createDefaultSession(): StudioSession {
   return {
     mode: "ai",
     voice: "instrumental",
+    withGame: true,
+    lyricMode: "ai",
+    customLyrics: "",
     prompt: "",
     template: { ...DEFAULT_TEMPLATE },
     importMeta: null,
@@ -94,7 +106,7 @@ function sanitizeDraft(raw: unknown): DraftResult | null {
     coverSeed: Number(r.coverSeed) || 0,
     chartSeed: Number(r.chartSeed) || 1,
     createdAt: Number(r.createdAt) || Date.now(),
-    status: r.status === "hidden" ? "hidden" : "visible",
+    status: r.status === "hidden" ? "hidden" : r.status === "private" ? "private" : "visible",
     prompt: typeof r.prompt === "string" ? r.prompt : "",
     hasVocals: Boolean(r.hasVocals),
     lyrics: Array.isArray(r.lyrics)
@@ -102,10 +114,16 @@ function sanitizeDraft(raw: unknown): DraftResult | null {
       : null,
     published: Boolean(r.published),
     publishedTrackId: typeof r.publishedTrackId === "string" ? r.publishedTrackId : null,
+    ...(r.privateTrackId !== undefined
+      ? { privateTrackId: typeof r.privateTrackId === "string" ? r.privateTrackId : null }
+      : {}),
+    ...(r.gameEnabled !== undefined ? { gameEnabled: r.gameEnabled !== false } : {}),
     generationJobId: typeof r.generationJobId === "string" ? r.generationJobId : null,
     ...(r.lyricSource === "user" || r.lyricSource === "ai" ? { lyricSource: r.lyricSource } : {}),
     ...(r.lyricEdited !== undefined ? { lyricEdited: Boolean(r.lyricEdited) } : {}),
+    ...(r.lyricConfirmed !== undefined ? { lyricConfirmed: Boolean(r.lyricConfirmed) } : {}),
     ...(r.previewed !== undefined ? { previewed: Boolean(r.previewed) } : {}),
+    ...(r.summaryStaleAfterGame !== undefined ? { summaryStaleAfterGame: Boolean(r.summaryStaleAfterGame) } : {}),
   };
 }
 
@@ -120,8 +138,9 @@ export function sanitizeSession(raw: unknown): StudioSession | null {
   return {
     mode,
     voice: r.voice === "vocal" ? "vocal" : "instrumental",
+    withGame: r.withGame !== false,
     ...(r.lyricMode === "ai" || r.lyricMode === "user" ? { lyricMode: r.lyricMode } : {}),
-    ...(typeof r.customLyrics === "string" ? { customLyrics: r.customLyrics.slice(0, 500) } : {}),
+    ...(typeof r.customLyrics === "string" ? { customLyrics: r.customLyrics.slice(0, 20_000) } : {}),
     prompt: typeof r.prompt === "string" ? r.prompt.slice(0, 500) : base.prompt,
     template: sanitizeTemplate(r.template),
     importMeta:
@@ -146,6 +165,9 @@ export function sanitizeSession(raw: unknown): StudioSession | null {
     draft: sanitizeDraft(r.draft),
     activeJobId: typeof r.activeJobId === "string" && r.activeJobId ? r.activeJobId : null,
     clientRequestId: typeof r.clientRequestId === "string" && r.clientRequestId ? r.clientRequestId : null,
+    ...(Number.isFinite(Number(r.demoQuotaRemaining))
+      ? { demoQuotaRemaining: Math.min(3, Math.max(0, Math.round(Number(r.demoQuotaRemaining)))) }
+      : {}),
   };
 }
 

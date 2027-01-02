@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { auth } from "@eazo/sdk";
 import { useEazo } from "@eazo/sdk/react";
-import { fetchMyTracksWithStats } from "@/lib/api/tracks";
+import { fetchMyTracksWithStats, markTrackPreviewed, updateTrack } from "@/lib/api/tracks";
 import { applyLikeToDemoTrack, trackToDemoTrack, type DemoTrack } from "@/lib/tracks/demo-track";
 import { formatDuration, formatNum } from "@/lib/ui/demo-format";
 import { writeRemixHandoff } from "@/lib/create/remix-handoff";
@@ -13,8 +13,16 @@ import { TrackCover, SourceBadge } from "@/components/community/track-cover";
 import { PlayIcon, RemixIcon } from "@/components/community/track-icons";
 import { modeTextFor } from "@/components/community/track-card";
 import { usePlayerLayer } from "@/components/community/player-context";
+import { showDemoToast } from "@/components/layout/demo-toast";
+import {
+  applyDemoOverride,
+  buildPlayPreviewUrl,
+  isCustomTrackId,
+  listCustomTracks,
+  patchDemoTrack,
+} from "@/lib/create/preview-demo-store";
 
-export function MyTracks() {
+export function MyTracks({ demoMode = false }: { demoMode?: boolean }) {
   const { t } = useTranslation();
   const router = useRouter();
   const user = useEazo((s) => s.auth.user);
@@ -23,6 +31,7 @@ export function MyTracks() {
   const [tracks, setTracks] = useState<DemoTrack[]>([]);
   const [stats, setStats] = useState({ tracks: 0, likes: 0, plays: 0 });
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
+  const [visBusyId, setVisBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const seqRef = useRef(0);
   const tracksRef = useRef<DemoTrack[]>(tracks);
@@ -39,9 +48,21 @@ export function MyTracks() {
       // Unbounded server stats (not capped at the 100-row list); mock mode returns the 3 sample tracks.
       const { tracks: rows, stats: nextStats } = await fetchMyTracksWithStats();
       if (seq !== seqRef.current) return;
-      const nextDemo = rows.map(trackToDemoTrack);
+      const base = rows.map(trackToDemoTrack).map((t) => (demoMode ? applyDemoOverride(t) : t));
+      const custom = demoMode ? listCustomTracks() : [];
+      const known = new Set(base.map((t) => t.id));
+      const nextDemo = [...custom.filter((t) => !known.has(t.id)), ...base];
       setTracks(nextDemo);
-      setStats(nextStats);
+      if (demoMode) {
+        const likedCount = (item: DemoTrack) => item.likes + (item.liked ? 1 : 0);
+        setStats({
+          tracks: nextDemo.length,
+          likes: nextDemo.reduce((sum, t) => sum + likedCount(t), 0),
+          plays: nextDemo.reduce((sum, t) => sum + t.plays, 0),
+        });
+      } else {
+        setStats(nextStats);
+      }
       setLikedIds((prev) => {
         const nextSet = new Set(prev);
         for (const item of nextDemo) {
@@ -57,7 +78,7 @@ export function MyTracks() {
     } finally {
       if (seq === seqRef.current) setLoading(false);
     }
-  }, []);
+  }, [demoMode]);
 
   useEffect(() => {
     const kickoff = window.setTimeout(() => void refresh(), 0);
@@ -98,7 +119,86 @@ export function MyTracks() {
 
   function handlePlay(item: DemoTrack) {
     if (item.status === "hidden") return;
-    router.push(`/play/${encodeURIComponent(item.id)}`);
+    if (item.gameEnabled !== false) {
+      if (demoMode) {
+        patchDemoTrack(item.id, { previewed: true });
+        setTracks((prev) => prev.map((t) => (t.id === item.id ? { ...t, previewed: true } : t)));
+      } else {
+        void markTrackPreviewed(item.id).catch(() => undefined);
+      }
+      if (demoMode && isCustomTrackId(item.id)) {
+        router.push(buildPlayPreviewUrl(item));
+        return;
+      }
+      router.push(`/play/${encodeURIComponent(item.id)}`);
+      return;
+    }
+    if (demoMode) {
+      patchDemoTrack(item.id, { previewed: true });
+      setTracks((prev) => prev.map((t) => (t.id === item.id ? { ...t, previewed: true } : t)));
+      openPlayer(
+        { ...item, previewed: true },
+        likedIds.has(item.id),
+        {
+          pool: list.filter((t) => t.status !== "hidden"),
+          source: "me",
+          autoplay: true,
+        }
+      );
+      return;
+    }
+    void markTrackPreviewed(item.id)
+      .then(() => {
+        setTracks((prev) => prev.map((t) => (t.id === item.id ? { ...t, previewed: true } : t)));
+      })
+      .catch(() => undefined);
+    openPlayer(
+      { ...item, previewed: true },
+      likedIds.has(item.id),
+      {
+        pool: list.filter((t) => t.status !== "hidden"),
+        source: "me",
+        autoplay: true,
+      }
+    );
+  }
+
+  async function handleVisibility(item: DemoTrack) {
+    if (item.status === "hidden" || visBusyId) return;
+    if (item.status !== "visible" && !item.previewed) {
+      showDemoToast(
+        t("create.lyricFlow.previewFirstToast", {
+          action: t(item.gameEnabled === false ? "create.lyricFlow.actionListen" : "create.lyricFlow.actionPlay"),
+        })
+      );
+      return;
+    }
+    setVisBusyId(item.id);
+    try {
+      const nextVisibility = item.status === "visible" ? "private" : "visible";
+      if (demoMode) {
+        patchDemoTrack(item.id, { status: nextVisibility });
+      } else {
+        await updateTrack(item.id, { visibility: nextVisibility });
+      }
+      setTracks((prev) =>
+        prev.map((t) => (t.id === item.id ? { ...t, status: nextVisibility } : t))
+      );
+      showDemoToast(
+        nextVisibility === "visible"
+          ? t("create.lyricFlow.publishedToast")
+          : t("create.lyricFlow.setPrivateToast")
+      );
+      const delta = nextVisibility === "visible" ? 1 : -1;
+      if (demoMode) {
+        setStats((prev) => ({ ...prev, tracks: Math.max(0, prev.tracks) }));
+        void delta;
+      }
+    } catch {
+      showDemoToast(t("create.publishFailedToast"));
+    } finally {
+      setVisBusyId(null);
+    }
   }
 
   function handleRemix(item: DemoTrack) {
@@ -140,7 +240,7 @@ export function MyTracks() {
 
       <div className="section-title">
         <h2>{t("me.worksTitle")}</h2>
-        <span id="me-count">{t("me.countLabel", { count: stats.tracks })}</span>
+        <span id="me-count">{t("me.countWithPrivate", { count: list.length })}</span>
       </div>
 
       <div className="me-list" id="me-list" data-el="me-list">
@@ -148,7 +248,7 @@ export function MyTracks() {
           <div className="me-empty">{t("common.loading")}</div>
         ) : list.length === 0 ? (
           <div className="me-empty" data-el="me-empty">
-            {t("me.emptyLine1")}<br />{t("me.emptyLine2")}<br />
+            {t("me.emptyLine1")}<br />{t("me.emptyHintNew")}<br />
             <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 6 }}>
               <button className="primary-btn" id="me-go-create" type="button" data-el="me-go-create" onClick={() => router.push("/create")}>
                 {t("me.goCreate")}
@@ -169,10 +269,17 @@ export function MyTracks() {
           list.map((item) => {
             const hidden = item.status === "hidden";
             return (
-              <div className={hidden ? "me-card me-hidden" : "me-card"} data-id={item.id} key={item.id} data-el="me-track-card">
+              <div
+                className={hidden ? "me-card me-hidden" : "me-card"}
+                data-status={hidden ? "hidden" : item.status ?? "visible"}
+                data-id={item.id}
+                key={item.id}
+                data-el="me-track-card"
+              >
                 <TrackCover
                   coverSeed={item.coverSeed}
                   chartSeed={item.chartSeed}
+                  mark={item.mark}
                   coverUrl={item.coverUrl}
                   role={hidden ? undefined : "button"}
                   tabIndex={hidden ? undefined : 0}
@@ -188,13 +295,21 @@ export function MyTracks() {
                   <h3>{item.title}</h3>
                   <div className="meta">
                     <SourceBadge audioSource={item.audioSource} style={{ padding: "2px 5px", fontSize: 9 }} />
-                    <span>{modeTextFor(t, item)}</span>
+                    <span>{item.gameEnabled !== false ? modeTextFor(t, item) : t("me.pureMeta")}</span>
                     {hidden ? (
                       <span className="badge danger" style={{ padding: "2px 5px", fontSize: 9 }}>{t("me.hiddenBadge")}</span>
-                    ) : null}
+                    ) : item.status === "private" ? (
+                      <span className="badge private-badge" style={{ padding: "2px 5px", fontSize: 9 }} data-el="me-private-badge">
+                        {t("me.privateBadge")}
+                      </span>
+                    ) : (
+                      <span className="badge local" style={{ padding: "2px 5px", fontSize: 9 }} data-el="me-visible-badge">
+                        {t("me.visibleBadge")}
+                      </span>
+                    )}
                   </div>
                   <div className="nums">
-                    {`${formatNum(item.likes + (likedIds.has(item.id) ? 1 : 0))} ${t("me.likesUnit")} · ${formatNum(item.plays)} ${t("me.playsUnit")} · ${formatDuration(item.durationMs)}`}
+                    {`${formatNum(item.likes + (likedIds.has(item.id) ? 1 : 0))} ${t("me.likesUnit")} · ${formatNum(item.plays)} ${item.gameEnabled !== false ? t("me.playsUnit") : t("me.listensUnit")} · ${formatDuration(item.durationMs)}`}
                   </div>
                 </div>
                 <div className="me-actions">
@@ -208,8 +323,21 @@ export function MyTracks() {
                     title={hidden ? t("me.hiddenPlayTitle") : undefined}
                     onClick={() => handlePlay(item)}
                   >
-                    <PlayIcon /> {t("feed.playMini")}
+                    <PlayIcon /> {item.gameEnabled !== false ? t("me.trialMini") : t("me.listenMini")}
                   </button>
+                  {!hidden ? (
+                    <button
+                      className={item.status === "private" ? "mini-btn publish-mini" : "mini-btn"}
+                      data-action="visibility"
+                      data-id={item.id}
+                      type="button"
+                      data-el="me-visibility-btn"
+                      disabled={visBusyId === item.id}
+                      onClick={() => void handleVisibility(item)}
+                    >
+                      {item.status === "private" ? t("me.publishMini") : t("me.unpublishMini")}
+                    </button>
+                  ) : null}
                   <button
                     className="mini-btn"
                     data-action="remix"
@@ -218,7 +346,7 @@ export function MyTracks() {
                     data-el="me-remix"
                     onClick={() => handleRemix(item)}
                   >
-                    <RemixIcon /> {t("feed.remixMini")}
+                    <RemixIcon /> {t("me.remixAgain")}
                   </button>
                 </div>
               </div>

@@ -1,5 +1,6 @@
 import { templateById } from "@/lib/game/templates";
 import type { TrackWithLike } from "@/lib/db/queries/tracks";
+import type { GenreFilter, MoodFilter, PlayFilter, VocalFilter } from "@/lib/tracks/genre-mood";
 
 /** 排序口径：按时间降序或按点赞降序。 */
 export type SortKey = "latest" | "hot";
@@ -15,6 +16,10 @@ export interface FeedFilters {
   difficulty: RangeKey;
   bpm: RangeKey;
   keyword: string;
+  genre: GenreFilter;
+  vocals: VocalFilter;
+  mood: MoodFilter;
+  play: PlayFilter;
 }
 
 /** 默认视图：最新、全部、空关键词。 */
@@ -24,6 +29,10 @@ export const DEFAULT_FILTERS: FeedFilters = {
   difficulty: "all",
   bpm: "all",
   keyword: "",
+  genre: "all",
+  vocals: "all",
+  mood: "all",
+  play: "all",
 };
 
 /** 是否存在除排序外的生效筛选条件（用于「筛选中」提示与空态区分）。 */
@@ -32,7 +41,11 @@ export function hasActiveFeedFilters(filters: FeedFilters): boolean {
     filters.mode !== "all" ||
     filters.difficulty !== "all" ||
     filters.bpm !== "all" ||
-    filters.keyword.trim().length > 0
+    filters.keyword.trim().length > 0 ||
+    Boolean(filters.genre && filters.genre !== "all") ||
+    Boolean(filters.vocals && filters.vocals !== "all") ||
+    Boolean(filters.mood && filters.mood !== "all") ||
+    Boolean(filters.play && filters.play !== "all")
   );
 }
 
@@ -69,9 +82,10 @@ export function timeOf(v: Date | string): number {
 }
 
 /**
- * 纯函数：先筛选后排序，不修改入参数组。
- * - keyword 仅做大小写不敏感的子串匹配（标题 / 作者 / 标签）；
- * - tags 允许为 null/undefined（历史脏数据）；
+ * 纯函数：先筛选后排序，不修改入参数数组。
+ * - 仅返回 `status === 'visible'` 的公开作品（永不泄露私有/下架作品）；
+ * - 支持 genre / vocals / mood / play 与 prompt 关键词匹配；
+ * - HTML 规则：`play === 'pure'` 时忽略 `mode` 与 `difficulty`，而 `mode`/`difficulty` 筛选只作用于 `gameEnabled !== false`；
  * - 热度并列时按时间降序，保证顺序稳定。
  */
 export function filterAndSortTracks(
@@ -81,13 +95,31 @@ export function filterAndSortTracks(
   const kw = filters.keyword.trim().toLocaleLowerCase();
   const [dMin, dMax] = DIFFICULTY_RANGES[filters.difficulty];
   const [bMin, bMax] = BPM_RANGES[filters.bpm];
+  const genre = filters.genre ?? "all";
+  const vocals = filters.vocals ?? "all";
+  const mood = filters.mood ?? "all";
+  const play = filters.play ?? "all";
 
   const filtered = tracks.filter((t) => {
-    if (filters.mode !== "all" && templateById(t.templateId).mode !== filters.mode) return false;
-    if (t.difficulty < dMin || t.difficulty > dMax) return false;
+    if (t.status !== "visible") return false;
+    if (genre !== "all" && !(t.genres ?? []).includes(genre)) return false;
+    if (vocals === "vocal" && !t.hasVocals) return false;
+    if (vocals === "instrumental" && t.hasVocals) return false;
+    if (mood !== "all" && !(t.moods ?? []).includes(mood)) return false;
+    const gameEnabled = t.gameEnabled !== false;
+    if (play === "playable" && !gameEnabled) return false;
+    if (play === "pure" && gameEnabled) return false;
+    if (play !== "pure") {
+      if (filters.mode !== "all" && (!gameEnabled || templateById(t.templateId).mode !== filters.mode)) {
+        return false;
+      }
+      if (filters.difficulty !== "all" && (!gameEnabled || t.difficulty < dMin || t.difficulty > dMax)) {
+        return false;
+      }
+    }
     if (t.bpm < bMin || t.bpm > bMax) return false;
     if (kw) {
-      const hay = [t.title, t.artist, ...(t.tags ?? [])].join(" ").toLocaleLowerCase();
+      const hay = [t.title, t.artist, t.prompt || "", ...(t.tags ?? [])].join(" ").toLocaleLowerCase();
       if (!hay.includes(kw)) return false;
     }
     return true;

@@ -70,8 +70,12 @@ export async function createGeneration(input: {
   prompt: string;
   makeInstrumental: boolean;
   clientRequestId: string;
-  /** User-supplied lyrics (`lyricMode === 'user'`); omit for AI-written lyrics. */
+  /** Confirmed lyrics passed verbatim to native `input.lyrics` (used for both AI-written and user-written confirmed drafts). */
   customLyrics?: string;
+  /** Origin of the confirmed lyrics: `'ai'` when AI-drafted (possibly user-edited), `'user'` when user-written. */
+  lyricSource?: "user" | "ai";
+  /** New vocal flow: reject with `lyrics_required` when confirmed lyrics are missing instead of letting the model improvise. */
+  requireConfirmedLyrics?: boolean;
 }): Promise<{ job: GenerationJobView; reused: boolean }> {
   const res = await request("/api/generations", {
     method: "POST",

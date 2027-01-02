@@ -14,7 +14,7 @@ function currentClockText(): string {
 }
 
 /** Persistent Demo shell: ambient background, desktop intro, phone frame, statusbar, topbar, bottom nav. */
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ children, demoMode = false }: { children: ReactNode; demoMode?: boolean }) {
   const { t } = useTranslation();
   const pathname = usePathname() || "/";
   const router = useRouter();
@@ -54,7 +54,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="bg-glow g2" aria-hidden="true"></div>
       <div className="bg-glow g3" aria-hidden="true"></div>
 
-      <PlayerProvider>
+      <PlayerProvider demoMode={demoMode}>
       <main className="stage">
         <DesktopIntro />
 
